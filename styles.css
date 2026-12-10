@@ -268,3 +268,7 @@ footer{color:#c6ae88;letter-spacing:1.5px;font-size:10px;padding:26px 12px 34px}
   .top-actions{font-size:10px}
   .nav-grid{grid-template-columns:1fr 1fr}
 }
+
+/* Selector de archivos para avatares alojados en Supabase Storage */
+.avatar-fields input[type="file"]{display:block;width:100%;padding:10px;background:#fffaf0;border:1px dashed #bda77c;border-radius:10px;cursor:pointer}
+.avatar-fields input[type="file"]::file-selector-button{margin-right:12px;padding:9px 13px;border:0;border-radius:8px;background:#e6d4ad;color:#49351e;font-weight:700;cursor:pointer}

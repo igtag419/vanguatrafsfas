@@ -39,7 +39,8 @@ No ejecutes este archivo destructivo para actualizar una instalación que ya con
 ## Avatares
 
 - Cada usuario puede introducir una URL pública HTTPS, ver una vista previa y guardar, cambiar o eliminar su imagen.
-- La modificación se realiza mediante `set_my_photo_url`, que actualiza exclusivamente el perfil de la sesión autenticada.
+- Las imágenes se seleccionan desde el dispositivo y se suben al bucket `officer-avatars` de Supabase Storage. En `profiles.photo_url` se guarda únicamente la ruta del objeto, nunca el archivo ni una URL escrita por el usuario.
+- Cada miembro solo puede subir, reemplazar o borrar archivos dentro de su propia carpeta (`UUID/avatar.ext`). Las imágenes se sirven desde el bucket para que puedan verse en las tarjetas de oficiales disponibles.
 - La base de datos rechaza URLs que no sean HTTPS o que superen el límite de longitud.
 - Si no hay imagen, o si no se carga, se muestran las iniciales.
 - No se requiere subir una fotografía ni se utiliza almacenamiento de archivos de Supabase.
@@ -99,3 +100,10 @@ Se añade `assets/logo-vanguardia.png` como formato alternativo para el emblema 
 respaldo tipográfico si el navegador no puede cargar el archivo. Al publicar, conserva
 la carpeta `assets` completa junto a `index.html`, `app.js` y `styles.css`.
 No requiere ejecutar SQL ni modifica la configuración de Supabase.
+
+
+## Activar avatares por subida de archivos
+
+Si ya ejecutaste la migración anterior de avatares y disponibilidad, ejecuta también una vez `sql/Portal_Vanguardia_MIGRACION_AVATARES_STORAGE.sql` en Supabase SQL Editor. Esta migración crea el bucket `officer-avatars`, limita la escritura a la carpeta de cada usuario y añade la función `set_my_photo_path`. No borra datos ni requiere claves secretas.
+
+En el portal, cada miembro puede elegir PNG, JPG, WEBP o GIF de hasta 5 MB desde su dispositivo. La imagen se guarda en Supabase Storage; ya no hay que pegar una URL.

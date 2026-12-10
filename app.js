@@ -49,14 +49,23 @@
   function initials(name=""){
     return String(name).trim().split(/\\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"PV";
   }
-  function avatarMarkup(url,name,extraClass=""){
+  const AVATAR_BUCKET = "officer-avatars";
+  function avatarPublicUrl(path){
+    if(!path) return null;
+    // Compatibilidad visual con imágenes antiguas; las nuevas se guardan como rutas del Storage.
+    if(/^https:\/\//i.test(path)) return path;
+    const {data}=db().storage.from(AVATAR_BUCKET).getPublicUrl(path);
+    return data?.publicUrl||null;
+  }
+  function avatarMarkup(path,name,extraClass=""){
+    const url=avatarPublicUrl(path);
     const fallback=`<span class="avatar-fallback" ${url?"hidden":""}>${esc(initials(name))}</span>`;
     return `<span class="officer-avatar ${extraClass}">${url?`<img src="${esc(url)}" alt="Imagen de ${esc(name)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">`:""}${fallback}</span>`;
   }
   async function homePage(){
     const {data:msgs}=await db().from("private_messages").select("id").eq("recipient_id",currentUser.id).eq("read_at",null);
     const availability=isOfficer()?`<section class="availability-panel"><h3>Disponibilidad para solicitudes</h3><p id="availability-status" class="muted small">Estado actual: <strong>${profile.available?"Disponible":"No disponible"}</strong></p><button id="availability-button" class="button ${profile.available?"danger":"primary"}" type="button">${profile.available?"Desactivar disponibilidad":"Activar disponibilidad"}</button><p class="muted small">Tu presencia se renueva automáticamente mientras mantengas la conexión. Si cierras el navegador o pierdes la conexión, dejarás de aparecer al caducar la señal.</p></section>`:"";
-    const photo=`<section class="availability-panel avatar-editor"><h3>Mi imagen de representación</h3><p class="muted small">Utiliza una URL pública HTTPS. Si no eliges imagen, se mostrarán tus iniciales.</p><div class="avatar-editor-row">${avatarMarkup(profile.photo_url,profile.display_name,"avatar-large")}<div class="avatar-fields"><label for="photo-url">URL de la imagen</label><input id="photo-url" type="url" inputmode="url" placeholder="https://ejemplo.com/mi-avatar.png" value="${esc(profile.photo_url||"")}" autocomplete="url"><p id="photo-error" class="message" aria-live="polite"></p><div class="row-actions"><button id="photo-save" class="button primary" type="button">Guardar imagen</button><button id="photo-remove" class="button secondary" type="button">Eliminar imagen</button></div></div></div><p id="photo-status" class="message" aria-live="polite"></p></section>`;
+    const photo=`<section class="availability-panel avatar-editor"><h3>Mi imagen de representación</h3><p class="muted small">Selecciona una imagen desde tu dispositivo. Se almacenará de forma segura en el almacenamiento del portal.</p><div class="avatar-editor-row">${avatarMarkup(profile.photo_url,profile.display_name,"avatar-large")}<div class="avatar-fields"><label for="photo-file">Subir imagen</label><input id="photo-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><p class="muted small">Formatos: PNG, JPG, WEBP o GIF. Tamaño máximo: 5 MB.</p><p id="photo-error" class="message" aria-live="polite"></p><div class="row-actions"><button id="photo-save" class="button primary" type="button">Subir y guardar</button><button id="photo-remove" class="button secondary" type="button">Eliminar imagen</button></div></div></div><p id="photo-status" class="message" aria-live="polite"></p></section>`;
     return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p>${photo}${availability}</div>`;
   }
   async function ownRankPage(){return `<div class="content-card"><h2>Rango propio</h2><div class="grid-two"><div class="stat">Rango actual<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos acumulados<strong>${profile.points||0}</strong></div></div><p class="muted">Tu rango se actualiza automáticamente al cambiar tus puntos.</p></div>`;}
@@ -129,51 +138,60 @@
   }
   async function wirePage(page){
     if(page==="home"){
-      const urlInput=$("#photo-url"), preview=content.querySelector(".avatar-editor .officer-avatar"), error=$("#photo-error"), status=$("#photo-status");
-      const validatePhotoUrl=value=>{
-        try{const u=new URL(String(value||"").trim());return u.protocol==="https:"&&!!u.hostname&&u.username===""&&u.password===""?u.href:null;}catch(_){return null;}
-      };
-      urlInput?.addEventListener("input",()=>{
-        const raw=urlInput.value.trim();
-        if(!raw){
-          error.textContent="";
-          if(preview){preview.querySelector("img")?.remove();const fallback=preview.querySelector(".avatar-fallback");if(fallback)fallback.hidden=false;}
-          return;
-        }
-        const valid=validatePhotoUrl(raw);
-        if(!valid){error.textContent="Introduce una URL válida que utilice HTTPS.";return;}
+      const fileInput=$("#photo-file"), preview=content.querySelector(".avatar-editor .officer-avatar"), error=$("#photo-error"), status=$("#photo-status");
+      fileInput?.addEventListener("change",()=>{
+        const file=fileInput.files?.[0];
+        if(!file) return;
+        if(!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type)){error.textContent="Formato no válido. Selecciona PNG, JPG, WEBP o GIF.";fileInput.value="";return;}
+        if(file.size>5*1024*1024){error.textContent="La imagen supera el límite de 5 MB.";fileInput.value="";return;}
         error.textContent="";
-        const old=preview?.querySelector("img");
-        if(old)old.remove();
+        const objectUrl=URL.createObjectURL(file);
         if(preview){
+          preview.querySelector("img")?.remove();
           let fallback=preview.querySelector(".avatar-fallback");
           if(!fallback){fallback=document.createElement("span");fallback.className="avatar-fallback";fallback.textContent=initials(profile.display_name);preview.appendChild(fallback);}
           fallback.hidden=true;
-          const img=document.createElement("img");img.src=valid;img.alt="Vista previa de la imagen";
-          img.onload=()=>{error.textContent="Vista previa cargada.";};
-          img.onerror=()=>{img.hidden=true;fallback.hidden=false;error.textContent="No se ha podido cargar la imagen. Comprueba que la URL sea pública.";};
+          const img=document.createElement("img");img.src=objectUrl;img.alt="Vista previa de la imagen";
+          img.onerror=()=>{img.remove();fallback.hidden=false;error.textContent="No se pudo mostrar la imagen seleccionada.";};
           preview.insertBefore(img,fallback);
         }
       });
       $("#photo-save")?.addEventListener("click",async()=>{
-        const raw=urlInput?.value.trim()||"";
-        const valid=validatePhotoUrl(raw);
-        if(!valid){error.textContent="Introduce una URL válida que utilice HTTPS.";return;}
-        const img=preview?.querySelector("img");
-        if(!img||!img.complete||img.naturalWidth===0){error.textContent="La imagen no se puede cargar. Comprueba la URL antes de guardar.";return;}
-        const button=$("#photo-save");button.disabled=true;
-        const {error:dbError}=await db().rpc("set_my_photo_url",{p_photo_url:valid});
-        button.disabled=false;
-        if(dbError){status.textContent="No se pudo guardar la imagen: "+dbError.message;return;}
-        profile.photo_url=valid;status.textContent="Imagen de representación guardada correctamente.";
+        const file=fileInput?.files?.[0];
+        if(!file){error.textContent="Primero selecciona una imagen de tu dispositivo.";return;}
+        if(!["image/png","image/jpeg","image/webp","image/gif"].includes(file.type)||file.size>5*1024*1024){error.textContent="El archivo no cumple los formatos o el límite de 5 MB.";return;}
+        const button=$("#photo-save");button.disabled=true;status.textContent="Subiendo imagen…";
+        try{
+          const ext=({"image/png":"png","image/jpeg":"jpg","image/webp":"webp","image/gif":"gif"})[file.type];
+          const path=`${currentUser.id}/avatar.${ext}`;
+          const {error:uploadError}=await db().storage.from(AVATAR_BUCKET).upload(path,file,{upsert:true,contentType:file.type,cacheControl:"3600"});
+          if(uploadError) throw uploadError;
+          const previousPath=profile.photo_url;
+          const {error:dbError}=await db().rpc("set_my_photo_path",{p_photo_path:path});
+          if(dbError){await db().storage.from(AVATAR_BUCKET).remove([path]);throw dbError;}
+          if(previousPath&&previousPath!==path&&!/^https:\/\//i.test(previousPath)){
+            const {error:oldError}=await db().storage.from(AVATAR_BUCKET).remove([previousPath]);
+            if(oldError) console.warn("No se pudo borrar el avatar anterior:",oldError.message);
+          }
+          profile.photo_url=path;status.textContent="Imagen subida y guardada correctamente.";
+          const img=preview?.querySelector("img");if(img){img.src=avatarPublicUrl(path);}
+        }catch(e){status.textContent="No se pudo guardar la imagen: "+e.message;}
+        finally{button.disabled=false;}
       });
       $("#photo-remove")?.addEventListener("click",async()=>{
-        const button=$("#photo-remove");button.disabled=true;
-        const {error:dbError}=await db().rpc("set_my_photo_url",{p_photo_url:null});
-        button.disabled=false;
-        if(dbError){status.textContent="No se pudo eliminar la imagen: "+dbError.message;return;}
-        profile.photo_url=null;urlInput.value="";error.textContent="";status.textContent="Imagen eliminada. Se mostrarán tus iniciales.";
-        if(preview){preview.querySelector("img")?.remove();if(!preview.querySelector(".avatar-fallback"))preview.insertAdjacentHTML("beforeend",`<span class="avatar-fallback">${esc(initials(profile.display_name))}</span>`);}
+        const button=$("#photo-remove");button.disabled=true;status.textContent="Eliminando imagen…";
+        try{
+          const oldPath=profile.photo_url;
+          const {error:dbError}=await db().rpc("set_my_photo_path",{p_photo_path:null});
+          if(dbError) throw dbError;
+          if(oldPath&&!/^https:\/\//i.test(oldPath)){
+            const {error:storageError}=await db().storage.from(AVATAR_BUCKET).remove([oldPath]);
+            if(storageError) console.warn("No se pudo borrar el archivo anterior:",storageError.message);
+          }
+          profile.photo_url=null;if(fileInput)fileInput.value="";error.textContent="";status.textContent="Imagen eliminada. Se mostrarán tus iniciales.";
+          if(preview){preview.querySelector("img")?.remove();let fallback=preview.querySelector(".avatar-fallback");if(!fallback){fallback=document.createElement("span");fallback.className="avatar-fallback";fallback.textContent=initials(profile.display_name);preview.appendChild(fallback);}fallback.hidden=false;}
+        }catch(e){status.textContent="No se pudo eliminar la imagen: "+e.message;}
+        finally{button.disabled=false;}
       });
     }
     if(page==="home" && isOfficer()){
