@@ -21,7 +21,7 @@ Aplicación web inicial independiente del antiguo portal GOAE. Incluye registro/
 8. Publica los archivos estáticos en un repositorio nuevo de GitHub y conéctalo a Vercel.
 
 ## Roles
-El registro público solo crea `ranker`. Los roles `officer`, `director` y `subdirector` deben asignarse por administración segura en Supabase. Nunca se ofrece al usuario la posibilidad de elegirse un rol privilegiado.
+El registro público de ranker no pregunta rama: todas las cuentas pertenecen a La Vanguardia · Dirección de Seguridad. Existe un formulario separado «Crear cuenta de oficial»; esas solicitudes quedan como `pending` y solo Director/Subdirector pueden aprobarlas desde la base de datos mediante `approve_officer_account`. Los roles `director` y `subdirector` se asignan por administración segura en Supabase. Nunca se ofrece al usuario la posibilidad de elegirse un rol privilegiado.
 
 ## Rangos
 Los umbrales confirmados de Dirección de Seguridad se incluyen en el SQL:

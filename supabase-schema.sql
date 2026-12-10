@@ -25,6 +25,7 @@ create table if not exists public.profiles (
   photo_url text,
   available boolean not null default false,
   rank_frozen boolean not null default false,
+  officer_request_status text not null default 'none' check (officer_request_status in ('none','pending','approved','rejected')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -45,6 +46,12 @@ insert into public.soldier_rank_thresholds(branch,rank_order,rank_name,min_point
 ('ejercito',4,'Cabo Primero',35),('ejercito',5,'Sargento',60),('ejercito',6,'Sargento Primero',95),
 ('ejercito',7,'Brigada',125),('ejercito',8,'Subteniente',225),('ejercito',9,'Suboficial Mayor',325)
 on conflict(branch,rank_order) do update set rank_name=excluded.rank_name,min_points=excluded.min_points;
+
+alter table public.profiles add column if not exists officer_request_status text not null default 'none';
+do $$ begin
+  alter table public.profiles add constraint profiles_officer_request_status_check
+  check (officer_request_status in ('none','pending','approved','rejected'));
+exception when duplicate_object then null; end $$;
 
 -- Los umbrales de oficiales no se han definido todavía. Se deja una tabla preparada,
 -- sin inventar rangos ni puntos.
@@ -145,13 +152,15 @@ for each row execute function public.profile_after_insert();
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path=public
 as $$
-declare b public.portal_branch;
+declare requested text;
 begin
- b := case when new.raw_user_meta_data->>'branch'='ejercito' then 'ejercito'::public.portal_branch else 'seguridad'::public.portal_branch end;
- insert into public.profiles(id,username,display_name,branch)
+ requested := coalesce(new.raw_user_meta_data->>'requested_role','ranker');
+ insert into public.profiles(id,username,display_name,branch,role,training_completed,officer_request_status)
  values(new.id,
    coalesce(nullif(trim(new.raw_user_meta_data->>'username'),''),'miembro_'||substr(new.id::text,1,8)),
-   coalesce(nullif(trim(new.raw_user_meta_data->>'display_name'),''),'Nuevo miembro'),b)
+   coalesce(nullif(trim(new.raw_user_meta_data->>'display_name'),''),'Nuevo miembro'),
+   'seguridad','ranker',false,
+   case when requested='officer' then 'pending' else 'none' end)
  on conflict(id) do nothing;
  return new;
 end $$;

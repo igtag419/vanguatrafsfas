@@ -11,7 +11,7 @@
 <body>
   <div class="paper-grain"></div>
   <header class="topbar">
-    <div class="brand-mark">V</div>
+    <img class="brand-logo" src="assets/logo-vanguardia.webp" alt="Emblema de La Vanguardia">
     <div><div class="brand-title">PORTAL VANGUARDIA</div><div class="brand-subtitle">Sistema institucional de La Vanguardia</div></div>
     <div class="top-actions"><span id="user-label"></span><button id="logout-btn" class="button secondary hidden">Cerrar sesión</button></div>
   </header>
@@ -25,21 +25,45 @@
         <p>Accede a tu clasificación, consulta tu trayectoria y mantente en contacto con los oficiales.</p>
       </div>
       <div class="panel auth-panel">
-        <div class="tabs"><button class="tab active" data-tab="login">Iniciar sesión</button><button class="tab" data-tab="register">Crear cuenta</button></div>
-        <form id="login-form" class="stack">
+        <div class="tabs auth-tabs">
+          <button class="tab active" data-tab="login">Iniciar sesión</button>
+          <button class="tab" data-tab="register">Crear cuenta</button>
+          <button class="tab" data-tab="officers">Acceso de oficiales</button>
+        </div>
+        <form id="login-form" class="stack auth-form">
           <label>Correo electrónico<input name="email" type="email" required autocomplete="username"></label>
           <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
           <button class="button primary" type="submit">Entrar al portal</button>
+          <p class="muted small">El Director de Unidad y el Subdirector también acceden desde aquí con el correo y la contraseña de sus cuentas institucionales.</p>
         </form>
-        <form id="register-form" class="stack hidden">
+        <form id="register-form" class="stack auth-form hidden">
           <label>Nombre visible<input name="display_name" maxlength="60" required></label>
           <label>Nombre de usuario<input name="username" maxlength="30" required></label>
           <label>Correo electrónico<input name="email" type="email" required autocomplete="email"></label>
           <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
-          <label>Rama<select name="branch" required><option value="seguridad">Dirección de Seguridad</option><option value="ejercito">Ejército de Tierra</option></select></label>
           <button class="button primary" type="submit">Crear cuenta</button>
-          <p class="muted small">Las cuentas nuevas comienzan como rankers sin formación completada.</p>
+          <p class="muted small">Todas las cuentas nuevas pertenecen a La Vanguardia · Dirección de Seguridad. No se elige rama ni rango.</p>
         </form>
+        <section id="officers-access" class="stack auth-form hidden">
+          <p class="muted small">Zona reservada para oficiales, Director de Unidad y Subdirector.</p>
+          <div class="tabs inner-tabs">
+            <button type="button" class="tab active" data-officer-tab="login">Iniciar sesión</button>
+            <button type="button" class="tab" data-officer-tab="register">Crear una cuenta</button>
+          </div>
+          <form id="officer-login-form" class="stack">
+            <label>Correo electrónico institucional<input name="email" type="email" required autocomplete="username"></label>
+            <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
+            <button class="button primary" type="submit">Acceder como oficial</button>
+          </form>
+          <form id="officer-register-form" class="stack hidden">
+            <label>Nombre visible<input name="display_name" maxlength="60" required></label>
+            <label>Nombre de usuario<input name="username" maxlength="30" required></label>
+            <label>Correo electrónico institucional<input name="email" type="email" required autocomplete="email"></label>
+            <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+            <button class="button primary" type="submit">Solicitar cuenta de oficial</button>
+            <p class="muted small">La solicitud quedará pendiente de aprobación por el Director o Subdirector. No obtendrás permisos de oficial hasta que sea aprobada.</p>
+          </form>
+        </section>
         <p id="auth-message" class="message" aria-live="polite"></p>
       </div>
     </section>

@@ -4,7 +4,7 @@
   const $ = (s) => document.querySelector(s);
   const authView = $("#auth-view"), appView = $("#app-view"), content = $("#content-area");
   let supabase = null, currentUser = null, profile = null, activePage = "home", soundReady = false;
-  const rankLabels = {seguridad:["Cadete","Agente","Agente Superior","Subinspector","Inspector Adjunto","Inspector","Inspector Jefe","Sargento","Sargento Mayor"],ejercito:["Soldado","Soldado de Primera","Cabo","Cabo Primero","Sargento","Sargento Primero","Brigada","Subteniente","Suboficial Mayor"]};
+  const rankLabels = {seguridad:["Cadete","Agente","Agente Superior","Subinspector","Inspector Adjunto","Inspector","Inspector Jefe","Sargento","Sargento Mayor"]};
   const nav = [
     ["home","Inicio","house"],["soldier-ranking","Rango general","trophy"],["officer-ranking","Oficiales de La Vanguardia","shield"],["own-rank","Rango propio","medal"],["request","Solicitar Formación Básica","graduation-cap"],["requests","Solicitudes","inbox"],["messages","Reportes privados","mail"],["management","Administración","settings"]
   ];
@@ -18,13 +18,14 @@
     authView.classList.add("hidden");appView.classList.remove("hidden");$("#logout-btn").classList.remove("hidden");
     $("#user-label").textContent=profile?.display_name||currentUser.email;
     $("#welcome-title").textContent=`Bienvenido, ${profile?.display_name||"miembro"}`;
-    $("#welcome-subtitle").textContent=profile?.branch==="seguridad"?"Dirección de Seguridad": "Ejército de Tierra";
+    $("#welcome-subtitle").textContent="La Vanguardia · Dirección de Seguridad";
     $("#rank-chip").textContent=profile?.rank_name||"Rango pendiente";
     buildNav(); await renderPage(activePage);
     if(isOfficer()) subscribeRequests();
   }
   function allowedPages(){
     if(!profile) return [];
+    if(profile.officer_request_status==="pending") return ["home"];
     if(isOfficer()) return ["home","soldier-ranking","officer-ranking","requests","messages","management"];
     if(!profile.training_completed) return ["officer-ranking","request"];
     return ["home","own-rank","soldier-ranking","officer-ranking","messages"];
@@ -43,6 +44,7 @@
     try{content.innerHTML=await views[page]();wirePage(page);}catch(e){content.innerHTML=`<div class="content-card"><h2>No se pudo cargar esta sección</h2><p>${esc(e.message)}</p></div>`;}
   }
   async function homePage(){
+    if(profile.officer_request_status==="pending") return `<div class="content-card"><h2>Solicitud de cuenta de oficial pendiente</h2><p>Tu solicitud ha sido registrada. El Director o Subdirector deberá aprobarla antes de activar los permisos de oficial.</p></div>`;
     const {data:msgs}=await db().from("private_messages").select("id").eq("recipient_id",currentUser.id).eq("read_at",null);
     return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p></div>`;
   }
@@ -75,7 +77,7 @@
   async function managementPage(){
     if(!isOfficer()) return "";
     const {data:members}=await db().from("profiles").select("id,display_name,role,rank_name,points,training_completed,available,rank_frozen").order("display_name");
-    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${p.role==="ranker"||p.role==="soldier"?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Cambiar puntos</button>`:""}${isDirector()&&["officer","director","subdirector"].includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button><button class="button secondary" data-officerpoints="${p.id}" data-name="${esc(p.display_name)}">Puntos / anotación</button>`:""}</div></td></tr>`).join("");
+    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${p.role==="ranker"||p.role==="soldier"?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Cambiar puntos</button>`:""}${isDirector()&&p.officer_request_status==="pending"?`<button class="button primary" data-approve-officer="${p.id}">Aprobar oficial</button><button class="button danger" data-reject-officer="${p.id}">Rechazar</button>`:""}${isDirector()&&["officer","director","subdirector"].includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button><button class="button secondary" data-officerpoints="${p.id}" data-name="${esc(p.display_name)}">Puntos / anotación</button>`:""}</div></td></tr>`).join("");
     return `<div class="content-card"><h2>Gestión de miembros</h2><p class="muted small">Las operaciones quedan registradas en el historial administrativo.</p><div class="table-wrap"><table><thead><tr><th>Miembro</th><th>Rol</th><th>Rango</th><th>Puntos</th><th>Formación</th><th>Acciones</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">La asignación inicial de Director, Subdirector y Oficial se realiza de forma segura desde Supabase, nunca desde el registro público.</p></div>`;
   }
   function wirePage(page){
@@ -92,6 +94,8 @@
       content.querySelectorAll("[data-points]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Variación de puntos para ${b.dataset.name} (ej. 5 o -2):`));if(!Number.isFinite(amount)||amount===0)return;const reason=prompt("Motivo de la modificación:");if(!reason)return;const {error}=await db().rpc("adjust_member_points",{p_member_id:b.dataset.points,p_delta:amount,p_reason:reason});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll("[data-officerpoints]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Variación de puntos para ${b.dataset.name}:`));if(!Number.isFinite(amount)||amount===0)return;const reason=prompt("Motivo de la modificación:");if(!reason)return;const note=prompt("Anotación privada para oficiales (opcional):")||null;const {error}=await db().rpc("adjust_officer_points",{p_member_id:b.dataset.officerpoints,p_delta:amount,p_reason:reason,p_note:note});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll("[data-freeze]").forEach(b=>b.onclick=async()=>{const {error}=await db().rpc("set_officer_rank_frozen",{p_member_id:b.dataset.freeze,p_frozen:b.dataset.state!=="true"});if(error)alert(error.message);else renderPage(page)});
+      content.querySelectorAll("[data-approve-officer]").forEach(b=>b.onclick=async()=>{if(!confirm("¿Aprobar esta cuenta como oficial?"))return;const {error}=await db().rpc("approve_officer_account",{p_member_id:b.dataset.approveOfficer});if(error)alert(error.message);else renderPage(page)});
+      content.querySelectorAll("[data-reject-officer]").forEach(b=>b.onclick=async()=>{if(!confirm("¿Rechazar esta solicitud de oficial?"))return;const {error}=await db().rpc("reject_officer_account",{p_member_id:b.dataset.rejectOfficer});if(error)alert(error.message);else renderPage(page)});
     }
   }
   async function loadProfile(){const {data,error}=await db().from("profiles").select("*").eq("id",currentUser.id).single();if(error)throw error;profile=data;}
@@ -102,13 +106,50 @@
       if(profile?.available){$("#alarm-audio").play().catch(()=>{});alert("¡Nueva solicitud de Formación Básica!");renderPage("requests");}
     }).subscribe();
   }
-  function setupTabs(){document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));$("#login-form").classList.toggle("hidden",b.dataset.tab!=="login");$("#register-form").classList.toggle("hidden",b.dataset.tab!=="register");say("");});}
+  function setupTabs(){
+    const forms={"login":"#login-form","register":"#register-form","officers":"#officers-access"};
+    document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
+      document.querySelectorAll("[data-tab]").forEach(x=>x.classList.toggle("active",x===b));
+      Object.entries(forms).forEach(([key,selector])=>$(selector).classList.toggle("hidden",b.dataset.tab!==key));
+      say("");
+    });
+    const officerForms={"login":"#officer-login-form","register":"#officer-register-form"};
+    document.querySelectorAll("[data-officer-tab]").forEach(b=>b.onclick=()=>{
+      document.querySelectorAll("[data-officer-tab]").forEach(x=>x.classList.toggle("active",x===b));
+      Object.entries(officerForms).forEach(([key,selector])=>$(selector).classList.toggle("hidden",b.dataset.officerTab!==key));
+      say("");
+    });
+  }
   async function start(){
     setupTabs();
     if(!cfg.SUPABASE_URL||!cfg.SUPABASE_ANON_KEY||cfg.SUPABASE_URL.includes("TU-PROYECTO")){$("#setup-warning").classList.remove("hidden");$("#setup-warning").textContent="Configuración pendiente: copia config.example.js como config.js e introduce la URL y la clave publishable de Supabase.";$("#login-form").querySelector("button").disabled=true;return;}
     supabase=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
-    $("#login-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const {data,error}=await db().auth.signInWithPassword({email:f.get("email"),password:f.get("password")});if(error)return say(error.message,true);currentUser=data.user;await enter();}
-    $("#register-form").onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);const {data,error}=await db().auth.signUp({email:f.get("email"),password:f.get("password"),options:{data:{display_name:f.get("display_name"),username:f.get("username"),branch:f.get("branch")}}});if(error)return say(error.message,true);say(data.session?"Cuenta creada.":"Cuenta creada. Revisa tu correo para confirmar el registro.");if(data.session){currentUser=data.user;await enter();}}
+    const signInAccount=async e=>{e.preventDefault();const f=new FormData(e.target);const {data,error}=await db().auth.signInWithPassword({email:f.get("email"),password:f.get("password")});if(error)return say(error.message,true);currentUser=data.user;await enter();};
+    $("#login-form").onsubmit=signInAccount;
+    $("#officer-login-form").onsubmit=signInAccount;
+    const registerAccount = async (e, requestedRole) => {
+      e.preventDefault();
+      const f=new FormData(e.target);
+      const {data,error}=await db().auth.signUp({
+        email:f.get("email"), password:f.get("password"),
+        options:{emailRedirectTo:window.location.origin,
+          data:{display_name:f.get("display_name"),username:f.get("username"),requested_role:requestedRole}}
+      });
+      if(error)return say(error.message,true);
+      if(requestedRole==="officer"){
+        say(data.session
+          ?"Solicitud de cuenta de oficial creada. Está pendiente de aprobación por Dirección."
+          :"Te hemos enviado un correo de verificación. Confirma tu dirección; después, Dirección deberá aprobar tu solicitud de cuenta de oficial.");
+      } else {
+        say(data.session
+          ?"Cuenta de ranker creada correctamente."
+          :"Cuenta creada. Te hemos enviado un correo de verificación. Abre el mensaje y confirma tu dirección antes de iniciar sesión.");
+      }
+      if(data.session){currentUser=data.user;await enter();}
+      e.target.reset();
+    };
+    $("#register-form").onsubmit=e=>registerAccount(e,"ranker");
+    $("#officer-register-form").onsubmit=e=>registerAccount(e,"officer");
     $("#logout-btn").onclick=async()=>{await db().auth.signOut();currentUser=null;profile=null;showAuth()};
     db().auth.onAuthStateChange(async(_event,session)=>{if(session&&!currentUser){currentUser=session.user;enter().catch(e=>say(e.message,true));}else if(!session){currentUser=null;profile=null;showAuth();}});
     const {data}=await db().auth.getSession();if(data.session){currentUser=data.session.user;await enter();}else showAuth();
