@@ -31,38 +31,36 @@
           <button class="tab" data-tab="officers">Acceso de oficiales</button>
         </div>
         <form id="login-form" class="stack auth-form">
-          <label>Correo electrónico o nombre de usuario<input name="email" type="text" required autocomplete="username"></label>
+          <label>Nombre de usuario<input name="username" type="text" required autocomplete="username"></label>
           <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
           <button class="button primary" type="submit">Entrar al portal</button>
-          <p class="muted small">Puedes entrar con tu correo electrónico o con tu nombre de usuario.</p>
+          <p class="muted small">Accede con tu nombre de usuario y contraseña.</p>
         </form>
         <form id="register-form" class="stack auth-form hidden">
           <label>Nombre visible<input name="display_name" maxlength="60" required></label>
           <label>Nombre de usuario<input name="username" maxlength="30" required></label>
-          <label>Correo electrónico<input name="email" type="email" required autocomplete="email"></label>
           <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
           <button class="button primary" type="submit">Crear cuenta</button>
           <p class="muted small">Todas las cuentas nuevas pertenecen a La Vanguardia · Dirección de Seguridad. No se elige rama ni rango.</p>
         </form>
         <section id="officers-access" class="stack auth-form hidden">
-          <p class="muted small">Zona reservada para oficiales y personal autorizado.</p>
+          <p class="muted small">Zona reservada para oficiales y personal autorizado. Los cuatro códigos de registro asignan automáticamente el rol correspondiente.</p>
           <div class="tabs inner-tabs">
             <button type="button" class="tab active" data-officer-tab="login">Iniciar sesión</button>
             <button type="button" class="tab" data-officer-tab="register">Crear una cuenta</button>
           </div>
           <form id="officer-login-form" class="stack">
-            <label>Correo electrónico o nombre de usuario<input name="email" type="text" required autocomplete="username"></label>
+            <label>Nombre de usuario<input name="username" type="text" required autocomplete="username"></label>
             <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
             <button class="button primary" type="submit">Acceder como oficial</button>
           </form>
           <form id="officer-register-form" class="stack hidden">
             <label>Nombre visible<input name="display_name" maxlength="60" required></label>
             <label>Nombre de usuario<input name="username" maxlength="30" required></label>
-            <label>Correo electrónico institucional<input name="email" type="email" required autocomplete="email"></label>
-            <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+              <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
             <label>Código de acceso<input name="officer_code" type="password" required autocomplete="off"></label>
             <button class="button primary" type="submit">Crear cuenta de personal</button>
-            <p class="muted small">Introduce el código vigente facilitado por Dirección. El tipo de cuenta y sus permisos se asignan automáticamente según el código válido.</p>
+            <p class="muted small">Introduce uno de los cuatro códigos vigentes. El sistema asignará automáticamente Oficial, Director de unidad, Subinspector o Mantenimiento según el código. No necesitas correo electrónico.</p>
           </form>
         </section>
         <p id="auth-message" class="message" aria-live="polite"></p>

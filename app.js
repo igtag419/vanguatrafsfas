@@ -13,12 +13,14 @@
   const STAFF_ROLES = ["officer",...ADMIN_ROLES.filter(r=>r!=="maintenance")];
   const isDirector = () => ADMIN_ROLES.includes(profile?.role);
   const isOfficer = () => STAFF_ROLES.includes(profile?.role) || profile?.role === "maintenance";
+  // Todos los roles administrativos comparten exactamente los mismos permisos.
+  const isAdmin = () => ADMIN_ROLES.includes(profile?.role);
   const say = (m, bad=false) => { const el=$("#auth-message"); if(el){el.textContent=m;el.style.color=bad?"#9c4434":"#466448";} };
   const db = () => supabase;
   function showAuth(){authView.classList.remove("hidden");appView.classList.add("hidden");publicRankingView.classList.add("hidden");$("#logout-btn").classList.add("hidden");}
   async function showApp(){
     authView.classList.add("hidden");publicRankingView.classList.add("hidden");appView.classList.remove("hidden");$("#logout-btn").classList.remove("hidden");
-    $("#user-label").textContent=profile?.display_name||currentUser.email;
+    $("#user-label").textContent=profile?.display_name||profile?.username||"miembro";
     $("#welcome-title").textContent=`Bienvenido, ${profile?.display_name||"miembro"}`;
     $("#welcome-subtitle").textContent="La Vanguardia · Dirección de Seguridad";
     $("#rank-chip").textContent=profile?.role==="maintenance"?"Mantenimiento":(profile?.rank_name||"Rango pendiente");
@@ -140,31 +142,40 @@
     setupTabs();
     if(!cfg.SUPABASE_URL||!cfg.SUPABASE_ANON_KEY||cfg.SUPABASE_URL.includes("TU-PROYECTO")){$("#setup-warning").classList.remove("hidden");$("#setup-warning").textContent="Configuración pendiente: copia config.example.js como config.js e introduce la URL y la clave publishable de Supabase.";$("#login-form").querySelector("button").disabled=true;return;}
     supabase=window.supabase.createClient(cfg.SUPABASE_URL,cfg.SUPABASE_ANON_KEY);
+    // Supabase Auth sigue necesitando un identificador tipo email internamente.
+    // Se genera uno sintético y determinista a partir del nombre de usuario;
+    // nunca se pide ni se almacena el correo personal del miembro.
+    const authEmailForUsername = (value) => {
+      const username=String(value||"").normalize("NFKC").trim().toLowerCase();
+      if(!/^[a-z0-9._-]{3,30}$/.test(username)) throw new Error("El nombre de usuario debe tener entre 3 y 30 caracteres y solo puede contener letras sin tilde, números, punto, guion o guion bajo.");
+      return `${username}@usuarios.portal-vanguardia.invalid`;
+    };
     const signInAccount=async e=>{
-      e.preventDefault();const f=new FormData(e.target);let identifier=String(f.get("email")||"").trim();
-      if(!identifier.includes("@")){
-        const {data:resolved,error:resolveError}=await db().rpc("resolve_login_email",{p_username:identifier});
-        if(resolveError||!resolved)return say("No se encontró una cuenta con ese nombre de usuario.",true);
-        identifier=resolved;
-      }
-      const {data,error}=await db().auth.signInWithPassword({email:identifier,password:f.get("password")});
-      if(error)return say("No se pudo iniciar sesión. Comprueba el usuario/correo y la contraseña.",true);currentUser=data.user;await enter();
+      e.preventDefault();const f=new FormData(e.target);
+      let email;try{email=authEmailForUsername(f.get("username"));}catch(err){return say(err.message,true);}
+      const {data,error}=await db().auth.signInWithPassword({email,password:f.get("password")});
+      if(error)return say("No se pudo iniciar sesión. Comprueba el nombre de usuario y la contraseña.",true);
+      currentUser=data.user;await enter();
     };
     $("#login-form").onsubmit=signInAccount;
     $("#officer-login-form").onsubmit=signInAccount;
     const registerAccount = async (e, requestedRole) => {
-      e.preventDefault();const f=new FormData(e.target);let signupToken=null;
+      e.preventDefault();const f=new FormData(e.target);let signupToken=null,email;
+      try{email=authEmailForUsername(f.get("username"));}catch(err){return say(err.message,true);}
       if(requestedRole==="officer"){
-        const {data:token,error:tokenError}=await db().rpc("create_signup_token",{p_code:String(f.get("officer_code")||"")});
-        if(tokenError||!token)return say(tokenError?.message||"Código de oficiales incorrecto.",true);
+        const accessCode=String(f.get("officer_code")||"").trim();
+        if(!accessCode)return say("Introduce el código de acceso.",true);
+        const {data:token,error:tokenError}=await db().rpc("create_signup_token",{p_code:accessCode});
+        if(tokenError||!token)return say(tokenError?.message||"Código de acceso incorrecto.",true);
         signupToken=token;
       }
-      const metadata={display_name:f.get("display_name"),username:f.get("username")};
+      const metadata={display_name:f.get("display_name"),username:String(f.get("username")).normalize("NFKC").trim().toLowerCase()};
       if(signupToken)metadata.officer_signup_token=signupToken;
-      const {data,error}=await db().auth.signUp({email:f.get("email"),password:f.get("password"),options:{emailRedirectTo:window.location.origin,data:metadata}});
+      const {data,error}=await db().auth.signUp({email,password:f.get("password"),options:{data:metadata}});
       if(error)return say(error.message,true);
-      say(data.session?"Cuenta creada correctamente.":"Cuenta creada. Te hemos enviado un correo de verificación. Confirma tu dirección antes de iniciar sesión.");
-      if(data.session){currentUser=data.user;await enter();}e.target.reset();
+      if(!data.session){return say("Supabase creó la cuenta pero no abrió sesión. Desactiva Confirm email en Authentication → Sign In / Providers → Email y vuelve a registrarte si la cuenta no aparece en Authentication → Users.",true);}
+      say("Cuenta creada correctamente. Ya puedes acceder al portal.");
+      currentUser=data.user;await enter();e.target.reset();
     };
     $("#register-form").onsubmit=e=>registerAccount(e,"ranker");
     $("#officer-register-form").onsubmit=e=>registerAccount(e,"officer");
