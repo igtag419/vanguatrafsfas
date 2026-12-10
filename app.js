@@ -3,7 +3,7 @@
   const cfg = window.PORTAL_CONFIG || {};
   const $ = (s) => document.querySelector(s);
   const authView = $("#auth-view"), appView = $("#app-view"), publicRankingView = $("#public-ranking-view"), content = $("#content-area");
-  let supabase = null, currentUser = null, profile = null, activePage = "home", publicRankingKind = "soldier", soundReady = false, presenceTimer=null, requestChannel=null;
+  let supabase = null, currentUser = null, profile = null, activePage = "home", publicRankingKind = "soldier", soundReady = false, presenceTimer=null, requestChannel=null, availabilityPollTimer=null;
   const rankLabels = {seguridad:["Cadete","Agente","Agente Superior","Subinspector","Inspector Adjunto","Inspector","Inspector Jefe","Sargento","Sargento Mayor"]};
   const nav = [
     ["home","Inicio","house"],["soldier-ranking","Rango general","trophy"],["officer-ranking","Oficiales de La Vanguardia","shield"],["own-rank","Rango propio","medal"],["request","Solicitar Formación Básica","graduation-cap"],["requests","Solicitudes","inbox"],["messages","Reportes privados","mail"],["management","Administración","settings"]
@@ -12,7 +12,8 @@
   const ADMIN_ROLES = ["director","subdirector","unit_director","maintenance"];
   const STAFF_ROLES = ["officer","director","subdirector","unit_director"];
   const isDirector = () => ADMIN_ROLES.includes(profile?.role);
-  const isOfficer = () => STAFF_ROLES.includes(profile?.role) || profile?.role === "maintenance";
+  const isOfficer = () => STAFF_ROLES.includes(profile?.role);
+  const isStaff = () => isOfficer() || profile?.role === "maintenance";
   const say = (m, bad=false) => { const el=$("#auth-message"); if(el){el.textContent=m;el.style.color=bad?"#9c4434":"#466448";} };
   const db = () => supabase;
   function showAuth(){authView.classList.remove("hidden");appView.classList.add("hidden");publicRankingView.classList.add("hidden");$("#logout-btn").classList.add("hidden");}
@@ -27,7 +28,7 @@
   }
   function allowedPages(){
     if(!profile) return [];
-    if(isOfficer()) return ["home","soldier-ranking","officer-ranking","requests","messages","management"];
+    if(isStaff()) return ["home","soldier-ranking","officer-ranking","requests","messages","management"];
     if(!profile.training_completed) return ["officer-ranking","request"];
     return ["home","own-rank","soldier-ranking","officer-ranking","messages"];
   }
@@ -36,6 +37,7 @@
     $("#main-nav").querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>{activePage=b.dataset.page;buildNav();renderPage(activePage)});
   }
   async function renderPage(page){
+    if(page!=="request")stopAvailabilityPolling();
     if(!allowedPages().includes(page)){activePage=allowedPages()[0]||"home";return renderPage(activePage);}
     const views={
       home:homePage, "own-rank":ownRankPage, "soldier-ranking":()=>rankingPage("soldier"), "officer-ranking":()=>rankingPage("officer"),
@@ -44,10 +46,18 @@
     content.innerHTML='<div class="content-card"><p class="muted">Cargando…</p></div>';
     try{content.innerHTML=await views[page]();wirePage(page);}catch(e){content.innerHTML=`<div class="content-card"><h2>No se pudo cargar esta sección</h2><p>${esc(e.message)}</p></div>`;}
   }
+  function initials(name=""){
+    return String(name).trim().split(/\\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase()||"PV";
+  }
+  function avatarMarkup(url,name,extraClass=""){
+    const fallback=`<span class="avatar-fallback" ${url?"hidden":""}>${esc(initials(name))}</span>`;
+    return `<span class="officer-avatar ${extraClass}">${url?`<img src="${esc(url)}" alt="Imagen de ${esc(name)}" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false">`:""}${fallback}</span>`;
+  }
   async function homePage(){
     const {data:msgs}=await db().from("private_messages").select("id").eq("recipient_id",currentUser.id).eq("read_at",null);
-    const availability=isOfficer()?`<section class="availability-panel"><h3>Disponibilidad para solicitudes</h3><p id="availability-status" class="muted small">Estado actual: <strong>${profile.available?"Disponible":"No disponible"}</strong></p><button id="availability-button" class="button ${profile.available?"danger":"primary"}" type="button">${profile.available?"Desactivar disponibilidad":"Activar disponibilidad"}</button><p class="muted small">Si activas esta opción, aparecerás como disponible para recibir solicitudes mientras mantengas la conexión. Si cierras el navegador, dejarás de aparecer como disponible al caducar la señal de conexión.</p></section>`:"";
-    return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p>${availability}</div>`;
+    const availability=isOfficer()?`<section class="availability-panel"><h3>Disponibilidad para solicitudes</h3><p id="availability-status" class="muted small">Estado actual: <strong>${profile.available?"Disponible":"No disponible"}</strong></p><button id="availability-button" class="button ${profile.available?"danger":"primary"}" type="button">${profile.available?"Desactivar disponibilidad":"Activar disponibilidad"}</button><p class="muted small">Tu presencia se renueva automáticamente mientras mantengas la conexión. Si cierras el navegador o pierdes la conexión, dejarás de aparecer al caducar la señal.</p></section>`:"";
+    const photo=`<section class="availability-panel avatar-editor"><h3>Mi imagen de representación</h3><p class="muted small">Utiliza una URL pública HTTPS. Si no eliges imagen, se mostrarán tus iniciales.</p><div class="avatar-editor-row">${avatarMarkup(profile.photo_url,profile.display_name,"avatar-large")}<div class="avatar-fields"><label for="photo-url">URL de la imagen</label><input id="photo-url" type="url" inputmode="url" placeholder="https://ejemplo.com/mi-avatar.png" value="${esc(profile.photo_url||"")}" autocomplete="url"><p id="photo-error" class="message" aria-live="polite"></p><div class="row-actions"><button id="photo-save" class="button primary" type="button">Guardar imagen</button><button id="photo-remove" class="button secondary" type="button">Eliminar imagen</button></div></div></div><p id="photo-status" class="message" aria-live="polite"></p></section>`;
+    return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p>${photo}${availability}</div>`;
   }
   async function ownRankPage(){return `<div class="content-card"><h2>Rango propio</h2><div class="grid-two"><div class="stat">Rango actual<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos acumulados<strong>${profile.points||0}</strong></div></div><p class="muted">Tu rango se actualiza automáticamente al cambiar tus puntos.</p></div>`;}
   async function rankingPage(kind){
@@ -68,26 +78,48 @@
     const target=$("#public-ranking-content");target.innerHTML='<p class="muted">Cargando clasificación…</p>';
     try{target.innerHTML=await rankingPage(kind);}catch(e){target.innerHTML=`<p class="message">No se pudo cargar el ranking: ${esc(e.message)}. Comprueba que la migración de rankings públicos esté aplicada en Supabase.</p>`;}
   }
+  async function getAvailableOfficers(){
+    const {data,error}=await db().from("available_officers").select("display_name,photo_url");
+    if(error) throw error;
+    return data||[];
+  }
+  function availableOfficerCards(officers){
+    if(!officers.length)return `<p class="empty" role="status">Actualmente no hay oficiales disponibles. Inténtalo de nuevo más tarde.</p>`;
+    return `<div class="officer-card-grid">${officers.map(o=>`<article class="officer-card">${avatarMarkup(o.photo_url,o.display_name)}<div class="officer-card-info"><strong>${esc(o.display_name)}</strong><span class="pill">Disponible</span></div></article>`).join("")}</div>`;
+  }
   async function requestPage(){
-    const {data:officers}=await db().from("available_officers").select("id,display_name");
-    return `<div class="content-card"><h2>Solicitar Formación Básica</h2><p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message"></p><h3>Oficiales disponibles</h3><div class="table-wrap"><table><thead><tr><th>Oficial</th><th>Estado</th></tr></thead><tbody>${(officers||[]).map(o=>`<tr><td>${esc(o.display_name)}</td><td><span class="pill">Disponible</span></td></tr>`).join("")||'<tr><td colspan="2">No hay oficiales disponibles en este momento.</td></tr>'}</tbody></table></div></div>`;
+    const officers=await getAvailableOfficers();
+    return `<div class="content-card"><h2>Solicitar Formación Básica</h2><p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message" aria-live="polite"></p><h3>Oficiales disponibles</h3><div id="available-officers-list">${availableOfficerCards(officers)}</div><p class="muted small">La lista se actualiza automáticamente.</p></div>`;
+  }
+  async function refreshAvailableOfficers(){
+    const target=$("#available-officers-list");
+    if(!target||activePage!=="request")return;
+    try{target.innerHTML=availableOfficerCards(await getAvailableOfficers());}
+    catch(e){target.innerHTML=`<p class="empty">No se pudo actualizar la lista: ${esc(e.message)}</p>`;}
+  }
+  function startAvailabilityPolling(){
+    if(availabilityPollTimer)clearInterval(availabilityPollTimer);
+    availabilityPollTimer=setInterval(refreshAvailableOfficers,8000);
+  }
+  function stopAvailabilityPolling(){
+    if(availabilityPollTimer){clearInterval(availabilityPollTimer);availabilityPollTimer=null;}
   }
   async function requestsPage(){
     const {data,error}=await db().from("training_requests").select("id,identity,roblox_username,status,created_at,assigned_officer_id").order("created_at",{ascending:false});
     if(error) throw error;
-    const rows=(data||[]).map(r=>`<tr><td>${esc(r.identity)}</td><td>${esc(r.roblox_username)}</td><td>${esc(r.status)}</td><td>${new Date(r.created_at).toLocaleString("es-ES")}</td><td><div class="row-actions">${r.status==="pending"?`<button class="button primary" data-accept="${r.id}">Aceptar</button>`:""}${r.status==="accepted"&&r.assigned_officer_id===currentUser.id?`<button class="button primary" data-finish="${r.id}">Marcar finalizado</button>`:""}</div></td></tr>`).join("");
+    const rows=(data||[]).map(r=>`<tr><td>${esc(r.identity)}</td><td>${esc(r.roblox_username)}</td><td>${esc(r.status)}</td><td>${new Date(r.created_at).toLocaleString("es-ES")}</td><td><div class="row-actions">${r.status==="pending"&&isOfficer()?`<button class="button primary" data-accept="${r.id}">Aceptar</button>`:""}${r.status==="accepted"&&r.assigned_officer_id===currentUser.id?`<button class="button primary" data-finish="${r.id}">Marcar finalizado</button>`:""}</div></td></tr>`).join("");
     return `<div class="content-card"><h2>Solicitudes de formación</h2><p class="muted small">Al aceptar, la solicitud queda asignada a ti. Al finalizar, se conceden cinco puntos una sola vez.</p><div class="table-wrap"><table><thead><tr><th>Identidad</th><th>Roblox</th><th>Estado</th><th>Fecha</th><th>Acción</th></tr></thead><tbody>${rows||'<tr><td colspan="5">No hay solicitudes.</td></tr>'}</tbody></table></div></div>`;
   }
   async function messagesPage(){
     const {data,error}=await db().from("private_messages").select("id,sender_id,recipient_id,subject,body,created_at,read_at").or(`sender_id.eq.${currentUser.id},recipient_id.eq.${currentUser.id}`).order("created_at",{ascending:false});
     if(error) throw error;
-    const people=await db().from("profiles").select("id,display_name").in("role",STAFF_ROLES);
+    const people=await db().from("staff_directory").select("id,display_name");
     const opts=(people.data||[]).map(p=>`<option value="${p.id}">${esc(p.display_name)}</option>`).join("");
     const list=(data||[]).map(m=>`<article class="message-item ${!m.read_at&&m.recipient_id===currentUser.id?"unread":""}"><strong>${esc(m.subject)}</strong><p>${esc(m.body)}</p><small>${m.sender_id===currentUser.id?"Enviado":"Recibido"} · ${new Date(m.created_at).toLocaleString("es-ES")}</small>${!m.read_at&&m.recipient_id===currentUser.id?` <button class="button secondary" data-read="${m.id}">Marcar leído</button>`:""}</article>`).join("");
     return `<div class="content-card"><h2>Reportes privados</h2><form id="message-form" class="stack"><label>Enviar a un oficial<select name="recipient_id" required><option value="">Selecciona un destinatario</option>${opts}</select></label><label>Asunto<input name="subject" required maxlength="100"></label><label>Mensaje<textarea name="body" required maxlength="4000"></textarea></label><button class="button primary">Enviar mensaje</button></form><p id="message-result" class="message"></p><h3>Bandeja de entrada y enviados</h3>${list||'<p class="empty">No hay mensajes todavía.</p>'}</div>`;
   }
   async function managementPage(){
-    if(!isOfficer()) return "";
+    if(!isStaff()) return "";
     const {data:members}=await db().from("profiles").select("id,display_name,role,rank_name,points,training_completed,available,rank_frozen").neq("role","maintenance").order("display_name");
     const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button><button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
     const codePanel=isDirector()?`<section class="content-card"><h2>Códigos de acceso</h2><p class="muted small">Cambia cada código por separado. El anterior deja de funcionar inmediatamente; las cuentas ya creadas conservan su rol.</p>
@@ -96,6 +128,54 @@
     return `${codePanel}<div class="content-card"><h2>Gestión de miembros</h2><p class="muted small">Las operaciones quedan registradas en el historial administrativo.</p><div class="table-wrap"><table><thead><tr><th>Miembro</th><th>Rol</th><th>Rango</th><th>Puntos</th><th>Formación</th><th>Acciones</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">La asignación de Director, Subdirector y Oficial se controla desde Supabase.</p></div>`;
   }
   async function wirePage(page){
+    if(page==="home"){
+      const urlInput=$("#photo-url"), preview=content.querySelector(".avatar-editor .officer-avatar"), error=$("#photo-error"), status=$("#photo-status");
+      const validatePhotoUrl=value=>{
+        try{const u=new URL(String(value||"").trim());return u.protocol==="https:"&&!!u.hostname&&u.username===""&&u.password===""?u.href:null;}catch(_){return null;}
+      };
+      urlInput?.addEventListener("input",()=>{
+        const raw=urlInput.value.trim();
+        if(!raw){
+          error.textContent="";
+          if(preview){preview.querySelector("img")?.remove();const fallback=preview.querySelector(".avatar-fallback");if(fallback)fallback.hidden=false;}
+          return;
+        }
+        const valid=validatePhotoUrl(raw);
+        if(!valid){error.textContent="Introduce una URL válida que utilice HTTPS.";return;}
+        error.textContent="";
+        const old=preview?.querySelector("img");
+        if(old)old.remove();
+        if(preview){
+          let fallback=preview.querySelector(".avatar-fallback");
+          if(!fallback){fallback=document.createElement("span");fallback.className="avatar-fallback";fallback.textContent=initials(profile.display_name);preview.appendChild(fallback);}
+          fallback.hidden=true;
+          const img=document.createElement("img");img.src=valid;img.alt="Vista previa de la imagen";
+          img.onload=()=>{error.textContent="Vista previa cargada.";};
+          img.onerror=()=>{img.hidden=true;fallback.hidden=false;error.textContent="No se ha podido cargar la imagen. Comprueba que la URL sea pública.";};
+          preview.insertBefore(img,fallback);
+        }
+      });
+      $("#photo-save")?.addEventListener("click",async()=>{
+        const raw=urlInput?.value.trim()||"";
+        const valid=validatePhotoUrl(raw);
+        if(!valid){error.textContent="Introduce una URL válida que utilice HTTPS.";return;}
+        const img=preview?.querySelector("img");
+        if(!img||!img.complete||img.naturalWidth===0){error.textContent="La imagen no se puede cargar. Comprueba la URL antes de guardar.";return;}
+        const button=$("#photo-save");button.disabled=true;
+        const {error:dbError}=await db().rpc("set_my_photo_url",{p_photo_url:valid});
+        button.disabled=false;
+        if(dbError){status.textContent="No se pudo guardar la imagen: "+dbError.message;return;}
+        profile.photo_url=valid;status.textContent="Imagen de representación guardada correctamente.";
+      });
+      $("#photo-remove")?.addEventListener("click",async()=>{
+        const button=$("#photo-remove");button.disabled=true;
+        const {error:dbError}=await db().rpc("set_my_photo_url",{p_photo_url:null});
+        button.disabled=false;
+        if(dbError){status.textContent="No se pudo eliminar la imagen: "+dbError.message;return;}
+        profile.photo_url=null;urlInput.value="";error.textContent="";status.textContent="Imagen eliminada. Se mostrarán tus iniciales.";
+        if(preview){preview.querySelector("img")?.remove();if(!preview.querySelector(".avatar-fallback"))preview.insertAdjacentHTML("beforeend",`<span class="avatar-fallback">${esc(initials(profile.display_name))}</span>`);}
+      });
+    }
     if(page==="home" && isOfficer()){
       const button=$("#availability-button");
       button?.addEventListener("click",async()=>{
@@ -112,7 +192,10 @@
         button.classList.toggle("primary",!next);
       });
     }
-    if(page==="request") $("#training-form")?.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);const {error}=await db().from("training_requests").insert({recruit_id:currentUser.id,identity:f.get("identity"),roblox_username:f.get("roblox_username")});$("#request-result").textContent=error?error.message:"Solicitud enviada. Espere pacientemente por favor, los oficiales están siendo notificados.";if(!error)e.target.reset();});
+    if(page==="request"){
+      startAvailabilityPolling();
+      $("#training-form")?.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);const {error}=await db().from("training_requests").insert({recruit_id:currentUser.id,identity:f.get("identity"),roblox_username:f.get("roblox_username")});$("#request-result").textContent=error?error.message:"Solicitud enviada. Espere pacientemente por favor, los oficiales están siendo notificados.";if(!error)e.target.reset();});
+    }
     if(page==="requests"){
       content.querySelectorAll("[data-accept]").forEach(b=>b.onclick=async()=>{const {data,error}=await db().rpc("accept_training_request",{p_request_id:b.dataset.accept});if(error)alert(error.message);else alert("Solicitud asignada.");renderPage(page)});
       content.querySelectorAll("[data-finish]").forEach(b=>b.onclick=async()=>{const {error}=await db().rpc("complete_training_request",{p_request_id:b.dataset.finish});if(error)alert(error.message);else{await loadProfile();buildNav();renderPage("requests")}});
@@ -130,18 +213,39 @@
     }
   }
   async function loadProfile(){const {data,error}=await db().from("profiles").select("*").eq("id",currentUser.id).single();if(error)throw error;profile=data;}
+  async function isEffectivelyAvailable(){
+    const {data,error}=await db().rpc("my_availability_effective");
+    return !error&&data===true;
+  }
   function subscribeRequests(){
     if(requestChannel)return;
-    requestChannel=db().channel("officer-training-alerts").on("postgres_changes",{event:"INSERT",schema:"public",table:"training_requests"},()=>{
-      if(profile?.available){const audio=$("#alarm-audio");if(audio){audio.currentTime=0;audio.play().catch(()=>{});}if("Notification" in window&&Notification.permission==="granted")new Notification("Portal Vanguardia",{body:"Nueva solicitud de Formación Básica."});alert("¡Nueva solicitud de Formación Básica!");if(activePage==="requests")renderPage("requests");}
+    requestChannel=db().channel("officer-training-alerts").on("postgres_changes",{event:"INSERT",schema:"public",table:"training_requests"},async(payload)=>{
+      if(!isOfficer()||!(await isEffectivelyAvailable()))return;
+      const audio=$("#alarm-audio");
+      if(audio){try{audio.currentTime=0;await audio.play();}catch(_){/* El navegador puede bloquear audio hasta una interacción del usuario. */}}
+      if("Notification" in window&&Notification.permission==="granted"){
+        try{new Notification("Portal Vanguardia",{body:"Nueva solicitud de Formación Básica.",tag:"training-request-"+(payload.new?.id||Date.now())});}catch(_){}
+      }
+      alert("¡Nueva solicitud de Formación Básica! Un aspirante ha enviado una solicitud.");
+      if(activePage==="requests")renderPage("requests");
     }).subscribe();
   }
   async function startPresence(){
     if(!isOfficer())return;
-    await db().rpc("heartbeat_presence");
+    if(profile?.available)await db().rpc("heartbeat_presence");
     if(presenceTimer)clearInterval(presenceTimer);
-    presenceTimer=setInterval(async()=>{if(!currentUser||!profile?.available)return;const {error}=await db().rpc("heartbeat_presence");if(error){profile.available=false;const sw=$("#availability-switch");if(sw)sw.checked=false;}},20000);
-    const leave=()=>{try{const token=localStorage.getItem("sb-"+new URL(cfg.SUPABASE_URL).hostname.split(".")[0]+"-auth-token");let access=null;try{access=JSON.parse(token||"{}").access_token}catch(_){};if(access)fetch(cfg.SUPABASE_URL+"/rest/v1/rpc/set_my_availability",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","apikey":cfg.SUPABASE_ANON_KEY,"Authorization":"Bearer "+access},body:JSON.stringify({p_available:false})});}catch(_){}};
+    presenceTimer=setInterval(async()=>{
+      if(!currentUser||!profile?.available||!isOfficer())return;
+      const {error}=await db().rpc("heartbeat_presence");
+      if(error){profile.available=false;const status=$("#availability-status");if(status)status.innerHTML="Estado actual: <strong>No disponible</strong>";const button=$("#availability-button");if(button){button.textContent="Activar disponibilidad";button.classList.remove("danger");button.classList.add("primary");}}
+    },20000);
+    const leave=()=>{
+      try{
+        const token=localStorage.getItem("sb-"+new URL(cfg.SUPABASE_URL).hostname.split(".")[0]+"-auth-token");
+        let access=null;try{access=JSON.parse(token||"{}").access_token}catch(_){}
+        if(access)fetch(cfg.SUPABASE_URL+"/rest/v1/rpc/set_my_availability",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","apikey":cfg.SUPABASE_ANON_KEY,"Authorization":"Bearer "+access},body:JSON.stringify({p_available:false})});
+      }catch(_){}
+    };
     window.addEventListener("pagehide",leave,{once:true});
   }
   async function stopPresence(){if(presenceTimer){clearInterval(presenceTimer);presenceTimer=null;}if(currentUser&&isOfficer())await db().rpc("set_my_availability",{p_available:false});if(profile)profile.available=false;}
@@ -206,6 +310,11 @@
     const {data}=await db().auth.getSession();if(data.session){currentUser=data.session.user;await enter();}else showAuth();
   }
   async function enter(){try{await loadProfile();await showApp();}catch(e){say("No se pudo cargar tu perfil: "+e.message,true);}}
-  document.addEventListener("pointerdown",()=>{soundReady=true;},{once:true});
+  document.addEventListener("pointerdown",()=>{
+    soundReady=true;
+    const audio=$("#alarm-audio");
+    if(audio){const previous=audio.muted;audio.muted=true;audio.play().then(()=>{audio.pause();audio.currentTime=0;audio.muted=previous;}).catch(()=>{audio.muted=previous;});}
+    if("Notification" in window&&Notification.permission==="default"){Notification.requestPermission().catch(()=>{});}
+  },{once:true});
   start().catch(e=>say(e.message,true));
 })();

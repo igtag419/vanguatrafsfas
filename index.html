@@ -11,7 +11,7 @@
 <body>
   <div class="paper-grain"></div>
   <header class="topbar">
-    <img class="brand-logo" src="assets/logo-vanguardia.webp" alt="Emblema de La Vanguardia">
+    <img class="brand-logo" src="./assets/logo-vanguardia.png" alt="Emblema de La Vanguardia" onerror="this.hidden=true;this.nextElementSibling.hidden=false"><span class="brand-logo-fallback" hidden aria-label="Emblema de La Vanguardia">VG</span>
     <div><div class="brand-title">PORTAL VANGUARDIA</div><div class="brand-subtitle">Sistema institucional de La Vanguardia</div></div>
     <div class="top-actions"><span id="user-label"></span><button id="logout-btn" class="button secondary hidden">Cerrar sesión</button></div>
   </header>
@@ -39,7 +39,6 @@
         <form id="register-form" class="stack auth-form hidden">
           <label>Nombre visible<input name="display_name" maxlength="60" required></label>
           <label>Nombre de usuario<input name="username" maxlength="30" required></label>
-          <label></label>
           <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
           <button class="button primary" type="submit">Crear cuenta</button>
           <p class="muted small">Todas las cuentas nuevas pertenecen a La Vanguardia · Dirección de Seguridad. No se elige rama ni rango.</p>
@@ -90,7 +89,7 @@
 
     <section id="app-view" class="hidden">
       <div class="welcome-row"><div><p class="eyebrow">CENTRO DE PERSONAL</p><h1 id="welcome-title">Bienvenido</h1><p id="welcome-subtitle" class="muted"></p></div><div id="rank-chip" class="rank-chip">Sin rango</div></div>
-      <nav id="main-nav" class="nav-grid"></nav>
+      <nav id="main-nav" class="nav-grid" aria-label="Navegación principal"></nav>
       <div id="content-area" class="content-area"></div>
     </section>
   </main>

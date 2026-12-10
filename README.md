@@ -1,56 +1,101 @@
-# Portal Vanguardia — actualización corregida
+# Portal Vanguardia — actualización de avatares y disponibilidad
 
-Esta entrega restaura el acceso público a los rankings y conserva la actualización de los cuatro códigos de registro.
+Esta actualización trabaja sobre la aplicación existente. Conserva su estructura, estética institucional sepia/pergamino, autenticación por nombre de usuario y contraseña, recursos originales y configuración de Supabase.
 
-## Archivos
-- `index.html`, `app.js`, `styles.css`: aplicación web.
-- `config.js`: configuración Supabase proporcionada para este proyecto.
-- `config.example.js`: plantilla de configuración.
-- `supabase-migration-codigos-y-mantenimiento.sql`: migración para la instalación existente.
-- `assets/`: emblema y sonido de notificación.
+## Contenido
 
-## Instalación
-1. Haz una copia de seguridad de Supabase.
-2. En SQL Editor crea una consulta nueva y ejecuta SOLO `supabase-migration-codigos-y-mantenimiento.sql`. No borres ni vuelvas a ejecutar el SQL consolidado anterior.
-3. Sustituye los archivos de la web por los de esta carpeta, conservando la ruta `assets/`.
-4. Recarga la web. Si la API todavía no reconoce la función RPC, espera unos segundos y vuelve a cargar; la migración solicita la recarga del esquema PostgREST.
+- `index.html`, `app.js`, `styles.css`: aplicación web actualizada.
+- `config.js`: configuración Supabase original del proyecto; se ha conservado sin modificar.
+- `config.example.js`: plantilla para otras instalaciones.
+- `assets/logo-vanguardia.webp`: logotipo original.
+- `assets/alarm.wav`: sonido original de alarma.
+- `sql/Portal_Vanguardia_INSTALACION_TOTAL_DESDE_CERO.sql`: SQL consolidado para una instalación limpia.
+- `sql/Portal_Vanguardia_MIGRACION_AVATARES_DISPONIBILIDAD.sql`: migración para la base de datos ya instalada.
 
-## Funciones restauradas
-- Botón `Solo ranking · Entrar sin iniciar sesión`.
-- Rankings públicos general y de oficiales consultados desde `public_rankings`.
-- Las cuentas `maintenance` quedan excluidas de la vista pública y de los listados de personal.
-- Las cuentas de mantenimiento conservan el acceso administrativo dentro del portal.
-- Los códigos iniciales se guardan como hashes en Supabase: oficial, director de unidad, subinspector y mantenimiento.
+## Actualizar una instalación existente (lo recomendado)
 
-## Importante
-- La migración está pensada para ejecutarse una sola vez sobre el esquema anterior de Portal Vanguardia. No es un SQL para un proyecto Supabase vacío.
-- No se ha ejecutado contra tu instancia real de Supabase, por lo que no puedo certificar el resultado remoto. Si SQL Editor muestra un error, no sigas con el despliegue: guarda el mensaje completo para corregirlo.
-- `config.js` conserva la URL y la clave publishable que proporcionaste. Nunca añadas una clave `service_role` a archivos del navegador.
+1. Haz una copia de seguridad de Supabase antes de cambiar el esquema.
+2. Abre Supabase → SQL Editor.
+3. Ejecuta **una sola vez** `sql/Portal_Vanguardia_MIGRACION_AVATARES_DISPONIBILIDAD.sql`.
+   - No ejecutes el SQL de instalación limpia sobre tu portal existente.
+   - La migración no borra cuentas, perfiles, puntos, rangos, solicitudes ni mensajes.
+   - Añade/asegura las columnas de imagen y presencia, crea la función segura de avatar y actualiza la vista de oficiales disponibles.
+4. Actualiza los archivos del repositorio de GitHub con el contenido de este ZIP, manteniendo las rutas y carpetas.
+5. Comprueba en Vercel que el nuevo despliegue termine correctamente.
+6. Abre el portal, inicia sesión y prueba guardar, cambiar y eliminar una imagen desde «Mi imagen de representación».
+7. Prueba la disponibilidad con dos sesiones distintas: activa en una cuenta oficial y comprueba la lista desde una cuenta de recluta.
+
+## Instalación limpia desde cero
+
+**Advertencia: el SQL de instalación limpia es destructivo.** Al principio elimina las tablas conocidas del portal y borra todas las cuentas de `auth.users`. Úsalo exclusivamente en un proyecto Supabase dedicado a Portal Vanguardia cuando realmente quieras empezar desde cero.
+
+1. Haz una copia de seguridad si hay datos que quieras conservar.
+2. En un proyecto Supabase nuevo/dedicado, ejecuta el archivo completo `sql/Portal_Vanguardia_INSTALACION_TOTAL_DESDE_CERO.sql`.
+3. En Authentication → Sign In / Providers → Email, desactiva **Confirm email** para mantener el registro sin solicitar correo real.
+4. Publica el contenido del ZIP en Vercel.
+
+No ejecutes este archivo destructivo para actualizar una instalación que ya contiene cuentas o datos.
+
+## Avatares
+
+- Cada usuario puede introducir una URL pública HTTPS, ver una vista previa y guardar, cambiar o eliminar su imagen.
+- La modificación se realiza mediante `set_my_photo_url`, que actualiza exclusivamente el perfil de la sesión autenticada.
+- La base de datos rechaza URLs que no sean HTTPS o que superen el límite de longitud.
+- Si no hay imagen, o si no se carga, se muestran las iniciales.
+- No se requiere subir una fotografía ni se utiliza almacenamiento de archivos de Supabase.
+
+## Disponibilidad y lista de oficiales
+
+- El heartbeat se renueva cada 20 segundos.
+- La vista `available_officers` solo devuelve nombre visible e imagen de oficiales elegibles cuya señal tenga menos de 65 segundos.
+- La lista de Formación Básica se consulta de nuevo cada 8 segundos, sin recargar la página. Este refresco periódico evita exponer los datos privados de `profiles` mediante una suscripción Realtime.
+- Si el navegador se cierra o pierde conexión, la presencia caduca aunque `pagehide` no llegue a ejecutarse.
+- Mantenimiento conserva sus permisos administrativos, pero no puede activar disponibilidad, aceptar solicitudes como oficial ni aparecer en la lista de oficiales disponibles.
+- El botón de disponibilidad utiliza las funciones RPC existentes y actualizadas.
+
+## Alertas de nuevas solicitudes
+
+- Los oficiales reales (no Mantenimiento) mantienen una suscripción Realtime a nuevas filas de `training_requests`.
+- Antes de emitir una alerta, el cliente comprueba con `my_availability_effective` que la sesión está conectada y disponible.
+- La alerta utiliza el recurso original `assets/alarm.wav`, una alerta visual y una notificación del navegador si se ha concedido permiso.
+- El navegador puede bloquear audio o notificaciones hasta que el usuario interactúe con la página. El portal intenta preparar el audio y solicitar permiso en la primera interacción; el aviso visual de la aplicación permanece como respaldo.
+
+## Roles, rangos y puntos
+
+- Director, Subdirector, Director de unidad y Mantenimiento conservan la condición administrativa.
+- Mantenimiento queda excluido de rankings, listados de personal y disponibilidad de oficiales.
+- Subinspector sigue siendo un rango normal de soldado.
+- Se conserva el cálculo automático de rangos de soldados y oficiales y la excepción de rangos congelados.
+- No se inventan umbrales de puntos para oficiales: se mantienen los valores configurados en `officer_rank_thresholds`.
+
+## Configuración y seguridad
+
+- `config.js` se ha conservado exactamente como venía en el ZIP original.
+- La aplicación utiliza la URL y la clave publishable/anon del proyecto. No se ha añadido ni expuesto ninguna clave `service_role`.
+- Se refuerza RLS en `profiles`: los miembros normales solo pueden leer su propio perfil; el personal autorizado conserva el acceso de gestión. La lista de oficiales disponibles usa una vista limitada a `display_name` y `photo_url`; no devuelve correos, UUID, mensajes ni información administrativa. El selector de reportes utiliza un directorio separado y mínimo (`id`, `display_name`) que excluye Mantenimiento.
+- La función de avatar no concede escritura directa sobre `profiles`: el usuario solo puede modificar su propia imagen.
+- La autenticación sigue usando nombre de usuario y contraseña, con el identificador sintético interno que ya utilizaba la aplicación. No se pide correo al usuario.
+
+## Comprobaciones y limitaciones
+
+Se puede comprobar localmente la sintaxis JavaScript, las referencias de los controles y la integridad del ZIP. No se puede verificar desde este entorno la ejecución real de SQL en tu instancia, las políticas activas en tu proyecto, el funcionamiento de Realtime remoto ni el despliegue de Vercel. Esas comprobaciones deben hacerse después de aplicar la migración en tu Supabase.
+
+Si Supabase devuelve un error al ejecutar el SQL, no continúes con el despliegue hasta revisar el mensaje completo.
 
 
-## Registro sin correo electrónico
+## Cambios de interfaz
 
-Esta versión solicita únicamente nombre de usuario y contraseña. Para mantener Supabase Auth sin pedir correos reales, el cliente genera un identificador sintético `usuario@usuarios.portal-vanguardia.invalid`; no se envía correo a esa dirección.
-
-### Pasos necesarios en Supabase
-1. Ejecuta `supabase-migration-sin-correo.sql` después de la migración de cuatro códigos ya aplicada. No borres ni repitas el SQL anterior.
-2. En Supabase abre Authentication → Sign In / Providers → Email y desactiva **Confirm email**. Guarda los cambios.
-3. Publica los archivos `index.html`, `app.js`, `styles.css`, `config.js` y la carpeta `assets`.
-4. Comprueba el registro con un nombre de usuario nuevo. Los nombres permitidos tienen de 3 a 30 caracteres: letras minúsculas sin tilde, números, punto, guion y guion bajo.
-
-### Importante sobre cuentas anteriores
-Las cuentas creadas anteriormente con correos reales no se convierten automáticamente a identificadores sintéticos. Si vas a eliminar la cuenta antigua, hazlo solo después de comprobar que no contiene perfiles/datos que quieras conservar. Los usuarios antiguos que quieras conservar necesitarán una migración individual de su identificador Auth antes de usar el nuevo inicio de sesión.
-
-Nunca pongas la clave `service_role` en `config.js`. La configuración incluida conserva la URL y la clave pública de Supabase.
+- Se ha mejorado la legibilidad, el espaciado y la jerarquía visual sin abandonar la identidad pergamino/sepia/beige/marrón/dorado.
+- Navegación y botones con áreas de pulsación más cómodas, estados de foco visibles y respuestas visuales discretas.
+- Formularios con campos más claros y cómodos; se eliminaron etiquetas vacías que generaban huecos innecesarios.
+- Tarjetas, tablas, estados y listas con mayor separación y contraste; tablas desplazables en pantallas pequeñas.
+- Diseño adaptable a móvil y escritorio, con respeto a la preferencia del sistema para reducir animaciones.
+- Se conservaron las funciones, roles, permisos, configuración, recursos gráficos y sonido existentes.
 
 
-## Instalación limpia nueva (versión con presencia)
-1. Este paquete incluye `Portal_Vanguardia_INSTALACION_TOTAL_DESDE_CERO.sql` fuera del ZIP.
-2. El SQL elimina las cuentas de `auth.users` y las tablas conocidas del portal. Úsalo solo en un proyecto Supabase dedicado exclusivamente a Portal Vanguardia.
-3. Ejecuta el SQL completo una sola vez.
-4. En Authentication > Sign In / Providers > Email, desactiva Confirm email.
-5. Mantén `config.js` con tu URL y clave publishable/anon; nunca pongas service_role en el navegador.
-6. Sube el contenido del ZIP a tu hosting.
-
-Roles: Director, Subdirector, Director de unidad y Mantenimiento son administrativos. Subinspector es un rango de soldado. El código de Mantenimiento no se puede ver ni cambiar desde la web.
-Disponibilidad: heartbeat cada 20 segundos; la vista disponible caduca a los 65 segundos sin señal. `pagehide` intenta marcar offline inmediatamente, pero la caducidad del servidor es el respaldo fiable.
+## Actualización visual adicional
+Esta versión incorpora un rediseño más visible de cabecera, navegación, tarjetas y tablas.
+Se añade `assets/logo-vanguardia.png` como formato alternativo para el emblema y un
+respaldo tipográfico si el navegador no puede cargar el archivo. Al publicar, conserva
+la carpeta `assets` completa junto a `index.html`, `app.js` y `styles.css`.
+No requiere ejecutar SQL ni modifica la configuración de Supabase.
