@@ -141,12 +141,13 @@ create table if not exists public.officer_rank_thresholds (
   rank_name text unique not null,
   min_points integer not null unique check (min_points >= 0)
 );
+-- Elimina umbrales antiguos de oficiales para que nunca queden rangos sobrantes.
+delete from public.officer_rank_thresholds;
 insert into public.officer_rank_thresholds(rank_order,rank_name,min_points) values
- (1,'Cadete',0),(2,'Agente',5),(3,'Agente Superior',15),
- (4,'Subinspector',35),(5,'Inspector Adjunto',60),(6,'Inspector',95),
- (7,'Inspector Jefe',125),(8,'Sargento',225),(9,'Sargento Mayor',325)
-on conflict (rank_order) do update
-set rank_name=excluded.rank_name,min_points=excluded.min_points;
+ (1,'Subcomisario',0),
+ (2,'Comisario adjunto',10),
+ (3,'Comisario',35),
+ (4,'Comisario en jefe',70);
 
 create table if not exists public.training_requests (
   id uuid primary key default gen_random_uuid(),
@@ -274,7 +275,11 @@ create or replace function public.profile_after_insert()
 returns trigger language plpgsql security definer set search_path=public
 as $$
 begin
- perform public.set_soldier_rank(new.id);
+ if new.role in ('ranker','soldier') then
+   perform public.set_soldier_rank(new.id);
+ elsif new.role in ('officer','director','subdirector','unit_director') then
+   perform public.set_officer_rank(new.id);
+ end if;
  return new;
 end $$;
 drop trigger if exists profile_rank_init on public.profiles;
