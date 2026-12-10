@@ -4,7 +4,6 @@
   const $ = (s) => document.querySelector(s);
   const authView = $("#auth-view"), appView = $("#app-view"), publicRankingView = $("#public-ranking-view"), content = $("#content-area");
   let supabase = null, currentUser = null, profile = null, activePage = "home", publicRankingKind = "soldier", soundReady = false, presenceTimer=null, requestChannel=null, availabilityPollTimer=null;
-  const rankLabels = {seguridad:["Subcomisario","Comisario adjunto","Comisario","Comisario en jefe"]};
   const nav = [
     ["home","Inicio","house"],["soldier-ranking","Rango general","trophy"],["officer-ranking","Oficiales de La Vanguardia","shield"],["own-rank","Rango propio","medal"],["request","Solicitar Formación Básica","graduation-cap"],["requests","Solicitudes","inbox"],["messages","Reportes privados","mail"],["management","Administración","settings"]
   ];
@@ -24,8 +23,9 @@
     $("#welcome-subtitle").textContent="La Vanguardia · Dirección de Seguridad";
     $("#rank-chip").textContent=profile?.role==="maintenance"?"Mantenimiento":(profile?.rank_name||"Rango pendiente");
     buildNav(); await renderPage(activePage);
-    if(isOfficer()){subscribeRequests();
-    subscribeProfileChanges();await startPresence();}
+    subscribeProfileChanges();
+    if(isOfficer()){subscribeRequests();await startPresence();}
+    else{subscribeRecruitAcceptance();}
   }
   function allowedPages(){
     if(!profile) return [];
@@ -99,7 +99,13 @@
   }
   async function requestPage(){
     const officers=await getAvailableOfficers();
-    return `<div class="content-card"><h2>Solicitar Formación Básica</h2><p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message" aria-live="polite"></p><h3>Oficiales disponibles</h3><div id="available-officers-list">${availableOfficerCards(officers)}</div><p class="muted small">La lista se actualiza automáticamente.</p></div>`;
+    // La solicitud aceptada queda guardada en training_requests; así el aviso
+    // sigue visible aunque el recluta cierre sesión y vuelva más tarde.
+    const {data:myRequests,error}=await db().from("training_requests").select("id,status,created_at").eq("recruit_id",currentUser.id).order("created_at",{ascending:false}).limit(1);
+    if(error) throw error;
+    const accepted=(myRequests||[]).find(r=>r.status==="accepted");
+    const acceptanceNotice=accepted?`<section class="availability-panel" role="status" aria-live="polite"><h3>¡Solicitud aceptada!</h3><p><strong>Diríjase al canal de voz de enlistamiento en el discord de la vanguardia.</strong></p></section>`:"";
+    return `<div class="content-card"><h2>Solicitar Formación Básica</h2>${acceptanceNotice}<p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message" aria-live="polite"></p><h3>Oficiales disponibles</h3><div id="available-officers-list">${availableOfficerCards(officers)}</div><p class="muted small">La lista se actualiza automáticamente.</p></div>`;
   }
   async function refreshAvailableOfficers(){
     const target=$("#available-officers-list");
@@ -131,11 +137,11 @@
   async function managementPage(){
     if(!isStaff()) return "";
     const {data:members}=await db().from("profiles").select("id,display_name,role,rank_name,points,training_completed,available,rank_frozen").neq("role","maintenance").order("display_name");
-    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button>${!STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
+    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${STAFF_ROLES.includes(p.role)?(p.rank_frozen?'<span class="pill">Congelado</span>':'<span class="pill">Automático</span>'):'—'}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button>${!STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
     const codePanel=isDirector()?`<section class="content-card"><h2>Códigos de acceso</h2><p class="muted small">Cambia cada código por separado. El anterior deja de funcionar inmediatamente; las cuentas ya creadas conservan su rol.</p>
       ${[["officer","Oficial"],["unit_director","Director de unidad"],["subdirector","Subdirector"]].map(([role,label])=>`<form class="stack signup-code-form" data-code-role="${role}" style="margin:14px 0;padding:12px;border:1px solid #cdb991"><strong>${label}</strong><label>Nuevo código<input name="new_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><label>Repetir código<input name="confirm_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><button class="button primary" type="submit">Actualizar código</button><p class="message" aria-live="polite"></p></form>`).join("")}
       <p class="muted small">Los códigos se guardan como hashes en Supabase y no se muestran en pantalla.</p></section>`:"";
-    return `${codePanel}<div class="content-card"><h2>Gestión de miembros</h2><p class="muted small">Las operaciones quedan registradas en el historial administrativo.</p><div class="table-wrap"><table><thead><tr><th>Miembro</th><th>Rol</th><th>Rango</th><th>Puntos</th><th>Formación</th><th>Acciones</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">La asignación de Director, Subdirector y Oficial se controla desde Supabase.</p></div>`;
+    return `${codePanel}<div class="content-card"><h2>Gestión de miembros</h2><p class="muted small">Las operaciones quedan registradas en el historial administrativo.</p><div class="table-wrap"><table><thead><tr><th>Miembro</th><th>Rol</th><th>Rango</th><th>Puntos</th><th>Estado del rango</th><th>Formación</th><th>Acciones</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">La asignación de Director, Subdirector y Oficial se controla desde Supabase.</p></div>`;
   }
   async function wirePage(page){
     if(page==="home"){
@@ -260,6 +266,19 @@
       alert("¡Nueva solicitud de Formación Básica! Un aspirante ha enviado una solicitud.");
       if(activePage==="requests")renderPage("requests");
     }).subscribe();
+  }
+  function subscribeRecruitAcceptance(){
+    if(!currentUser||isOfficer()||window.__pvRecruitAcceptanceChannel)return;
+    window.__pvRecruitAcceptanceChannel=db().channel("recruit-acceptance-"+currentUser.id)
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"training_requests",filter:"recruit_id=eq."+currentUser.id},async(payload)=>{
+        if(payload.new?.status!=="accepted"||payload.old?.status==="accepted")return;
+        const message="Diríjase al canal de voz de enlistamiento en el discord de la vanguardia.";
+        if("Notification" in window&&Notification.permission==="granted"){
+          try{new Notification("Portal Vanguardia",{body:message,tag:"training-accepted-"+payload.new.id});}catch(_){}
+        }
+        alert("¡Tu solicitud ha sido aceptada!\n\n"+message);
+        if(activePage==="request")await renderPage("request");
+      }).subscribe();
   }
   async function startPresence(){
     if(!isOfficer())return;

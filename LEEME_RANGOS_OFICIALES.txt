@@ -1,0 +1,20 @@
+PORTAL VANGUARDIA — ACTUALIZACIÓN DE RANGOS
+
+IMPORTANTE: esta entrega contiene una migración segura para una instalación YA EXISTENTE.
+NO contiene ni necesita una reinstalación desde cero.
+
+SEPARACIÓN:
+- Soldados: roles ranker/soldier. Conservan soldier_rank_thresholds y sus rangos actuales.
+- Oficiales: roles officer/director/subdirector/unit_director. Usan officer_rank_thresholds:
+  Subcomisario 0, Comisario adjunto 10, Comisario 35, Comisario en jefe 70.
+- Solo los oficiales tienen congelación de rango. Congelar no impide modificar puntos.
+- Descongelar recalcula el rango con los puntos actuales.
+
+PASOS:
+1. Sustituye los archivos del proyecto en GitHub por los de esta carpeta.
+2. Conserva tu config.js actual; no lo reemplaces por config.example.js.
+3. En Supabase > SQL Editor, ejecuta UNA SOLA VEZ:
+   sql/MIGRACION_RANGOS_OFICIALES_INDEPENDIENTES.sql
+4. No ejecutes una instalación completa ni SQL que borre perfiles o cuentas.
+
+La migración no elimina cuentas, perfiles, puntos, rangos de soldados ni datos del portal.
