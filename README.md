@@ -107,3 +107,12 @@ No requiere ejecutar SQL ni modifica la configuración de Supabase.
 Si ya ejecutaste la migración anterior de avatares y disponibilidad, ejecuta también una vez `sql/Portal_Vanguardia_MIGRACION_AVATARES_STORAGE.sql` en Supabase SQL Editor. Esta migración crea el bucket `officer-avatars`, limita la escritura a la carpeta de cada usuario y añade la función `set_my_photo_path`. No borra datos ni requiere claves secretas.
 
 En el portal, cada miembro puede elegir PNG, JPG, WEBP o GIF de hasta 5 MB desde su dispositivo. La imagen se guarda en Supabase Storage; ya no hay que pegar una URL.
+
+
+## SQL único consolidado
+
+El proyecto incluye un único SQL: `sql/Portal_Vanguardia_INSTALACION_UNICA_COMPLETA.sql`. Incluye esquema, roles, rangos de soldados, escalafón separado de oficiales, congelación individual, disponibilidad, notificaciones y Supabase Storage para avatares.
+
+**ATENCIÓN: es una reinstalación destructiva de Portal Vanguardia.** Elimina los perfiles, datos y cuentas Auth vinculadas a filas de `public.profiles` de este portal. No elimina cuentas Auth ajenas sin perfil en el portal. Haz una copia de seguridad antes. No ejecutes SQL antiguos adicionales.
+
+Los rangos de oficiales se recalculan por trigger al insertar perfiles o cambiar puntos/rol/congelación. Al descongelar, el rango se ajusta a los puntos actuales. Rankers y soldados conservan su tabla y progresión independientes.

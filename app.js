@@ -24,7 +24,8 @@
     $("#welcome-subtitle").textContent="La Vanguardia · Dirección de Seguridad";
     $("#rank-chip").textContent=profile?.role==="maintenance"?"Mantenimiento":(profile?.rank_name||"Rango pendiente");
     buildNav(); await renderPage(activePage);
-    if(isOfficer()){subscribeRequests();await startPresence();}
+    if(isOfficer()){subscribeRequests();
+    subscribeProfileChanges();await startPresence();}
   }
   function allowedPages(){
     if(!profile) return [];
@@ -130,7 +131,7 @@
   async function managementPage(){
     if(!isStaff()) return "";
     const {data:members}=await db().from("profiles").select("id,display_name,role,rank_name,points,training_completed,available,rank_frozen").neq("role","maintenance").order("display_name");
-    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button><button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
+    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button>${!STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
     const codePanel=isDirector()?`<section class="content-card"><h2>Códigos de acceso</h2><p class="muted small">Cambia cada código por separado. El anterior deja de funcionar inmediatamente; las cuentas ya creadas conservan su rol.</p>
       ${[["officer","Oficial"],["unit_director","Director de unidad"],["subdirector","Subdirector"]].map(([role,label])=>`<form class="stack signup-code-form" data-code-role="${role}" style="margin:14px 0;padding:12px;border:1px solid #cdb991"><strong>${label}</strong><label>Nuevo código<input name="new_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><label>Repetir código<input name="confirm_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><button class="button primary" type="submit">Actualizar código</button><p class="message" aria-live="polite"></p></form>`).join("")}
       <p class="muted small">Los códigos se guardan como hashes en Supabase y no se muestran en pantalla.</p></section>`:"";
@@ -234,6 +235,18 @@
   async function isEffectivelyAvailable(){
     const {data,error}=await db().rpc("my_availability_effective");
     return !error&&data===true;
+  }
+  function subscribeProfileChanges(){
+    if(window.__pvProfileChannel)return;
+    window.__pvProfileChannel=db().channel("portal-profile-rank-updates")
+      .on("postgres_changes",{event:"UPDATE",schema:"public",table:"profiles"},async(payload)=>{
+        const changedId=payload.new?.id;
+        if(changedId===currentUser?.id){
+          try{await loadProfile();buildNav();if(activePage)renderPage(activePage);}catch(_){/* Mantener vista actual si falla una actualización puntual. */}
+        }else if(activePage==="management"){
+          renderPage("management");
+        }
+      }).subscribe();
   }
   function subscribeRequests(){
     if(requestChannel)return;
