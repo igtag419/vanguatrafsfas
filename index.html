@@ -31,10 +31,10 @@
           <button class="tab" data-tab="officers">Acceso de oficiales</button>
         </div>
         <form id="login-form" class="stack auth-form">
-          <label>Correo electrónico<input name="email" type="email" required autocomplete="username"></label>
+          <label>Correo electrónico o nombre de usuario<input name="email" type="text" required autocomplete="username"></label>
           <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
           <button class="button primary" type="submit">Entrar al portal</button>
-          <p class="muted small">El Director de Unidad y el Subdirector también acceden desde aquí con el correo y la contraseña de sus cuentas institucionales.</p>
+          <p class="muted small">Puedes entrar con tu correo electrónico o con tu nombre de usuario.</p>
         </form>
         <form id="register-form" class="stack auth-form hidden">
           <label>Nombre visible<input name="display_name" maxlength="60" required></label>
@@ -51,7 +51,7 @@
             <button type="button" class="tab" data-officer-tab="register">Crear una cuenta</button>
           </div>
           <form id="officer-login-form" class="stack">
-            <label>Correo electrónico institucional<input name="email" type="email" required autocomplete="username"></label>
+            <label>Correo electrónico o nombre de usuario<input name="email" type="text" required autocomplete="username"></label>
             <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
             <button class="button primary" type="submit">Acceder como oficial</button>
           </form>
@@ -60,11 +60,31 @@
             <label>Nombre de usuario<input name="username" maxlength="30" required></label>
             <label>Correo electrónico institucional<input name="email" type="email" required autocomplete="email"></label>
             <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
-            <button class="button primary" type="submit">Solicitar cuenta de oficial</button>
-            <p class="muted small">La solicitud quedará pendiente de aprobación por el Director o Subdirector. No obtendrás permisos de oficial hasta que sea aprobada.</p>
+            <label>Código común de oficiales<input name="officer_code" type="password" required autocomplete="off"></label>
+            <button class="button primary" type="submit">Crear cuenta de oficial</button>
+            <p class="muted small">Introduce el código vigente facilitado por Dirección. La cuenta tendrá permisos de oficial al verificar el correo electrónico.</p>
           </form>
         </section>
         <p id="auth-message" class="message" aria-live="polite"></p>
+        <div class="public-ranking-entry">
+          <button id="solo-ranking-btn" class="button secondary" type="button">Solo ranking · Entrar sin iniciar sesión</button>
+          <p class="muted small">Consulta las clasificaciones públicas sin crear una cuenta.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="public-ranking-view" class="hidden">
+      <div class="content-card">
+        <div class="row-actions" style="justify-content:space-between;align-items:center">
+          <div><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Clasificaciones públicas</h2></div>
+          <button id="back-to-login" class="button secondary" type="button">Volver al acceso</button>
+        </div>
+        <div class="tabs" style="margin-top:18px">
+          <button class="tab active" data-public-ranking="soldier" type="button">Rango general</button>
+          <button class="tab" data-public-ranking="officer" type="button">Ranking de oficiales</button>
+        </div>
+        <div id="public-ranking-content"><p class="muted">Cargando clasificación…</p></div>
+        <p class="muted small">Vista pública de clasificación. Los datos privados y las funciones de gestión requieren iniciar sesión.</p>
       </div>
     </section>
 
