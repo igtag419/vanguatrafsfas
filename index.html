@@ -66,6 +66,25 @@
           </form>
         </section>
         <p id="auth-message" class="message" aria-live="polite"></p>
+        <div class="public-ranking-entry" style="margin-top:16px;padding-top:14px;border-top:1px solid #c8b38c">
+          <button id="solo-ranking-btn" class="button secondary" type="button">Solo ranking · Entrar sin iniciar sesión</button>
+          <p class="muted small">Consulta las clasificaciones públicas sin crear una cuenta.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="public-ranking-view" class="hidden">
+      <div class="content-card">
+        <div class="row-actions" style="justify-content:space-between;align-items:center">
+          <div><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Clasificaciones públicas</h2></div>
+          <button id="back-to-login" class="button secondary" type="button">Volver al acceso</button>
+        </div>
+        <div class="tabs" style="margin-top:18px">
+          <button class="tab active" data-public-ranking="soldier" type="button">Rango general</button>
+          <button class="tab" data-public-ranking="officer" type="button">Ranking de oficiales</button>
+        </div>
+        <div id="public-ranking-content"><p class="muted">Cargando clasificación…</p></div>
+        <p class="muted small">Vista pública de clasificación. Los datos privados y las funciones de gestión requieren iniciar sesión.</p>
       </div>
     </section>
 

@@ -1,21 +1,28 @@
-# Portal Vanguardia
+# Portal Vanguardia — actualización corregida
 
-## Contenido
-- `index.html`, `styles.css`, `app.js`: aplicación web.
-- `config.js`: configuración Supabase proporcionada para este proyecto; se conserva sin modificar.
-- `supabase-migration-codigos-y-mantenimiento.sql`: migración para la base de datos existente.
-- `assets/`: emblema y alarma.
+Esta entrega restaura el acceso público a los rankings y conserva la actualización de los cuatro códigos de registro.
+
+## Archivos
+- `index.html`, `app.js`, `styles.css`: aplicación web.
+- `config.js`: configuración Supabase proporcionada para este proyecto.
+- `config.example.js`: plantilla de configuración.
+- `supabase-migration-codigos-y-mantenimiento.sql`: migración para la instalación existente.
+- `assets/`: emblema y sonido de notificación.
 
 ## Instalación
-1. Haz una copia de seguridad de Supabase antes de modificar la base de datos.
-2. En Supabase → SQL Editor → New query, pega y ejecuta UNA SOLA VEZ `supabase-migration-codigos-y-mantenimiento.sql`. No borres ni vuelvas a ejecutar los SQL anteriores.
-3. Publica los archivos del ZIP en el hosting, conservando la carpeta `assets`. `config.js` debe quedar junto a `index.html`.
-4. Comprueba el registro con los cuatro códigos iniciales indicados por el administrador del proyecto.
+1. Haz una copia de seguridad de Supabase.
+2. En SQL Editor crea una consulta nueva y ejecuta SOLO `supabase-migration-codigos-y-mantenimiento.sql`. No borres ni vuelvas a ejecutar el SQL consolidado anterior.
+3. Sustituye los archivos de la web por los de esta carpeta, conservando la ruta `assets/`.
+4. Recarga la web. Si la API todavía no reconoce la función RPC, espera unos segundos y vuelve a cargar; la migración solicita la recarga del esquema PostgREST.
 
-## Códigos iniciales
-La migración establece los cuatro códigos compartidos acordados en la conversación: oficial normal, director de unidad, subinspector y mantenimiento. Los códigos se almacenan como hashes. La cuenta de mantenimiento tiene rol `maintenance`, permisos administrativos y queda excluida de rankings/listados de perfiles.
+## Funciones restauradas
+- Botón `Solo ranking · Entrar sin iniciar sesión`.
+- Rankings públicos general y de oficiales consultados desde `public_rankings`.
+- Las cuentas `maintenance` quedan excluidas de la vista pública y de los listados de personal.
+- Las cuentas de mantenimiento conservan el acceso administrativo dentro del portal.
+- Los códigos iniciales se guardan como hashes en Supabase: oficial, director de unidad, subinspector y mantenimiento.
 
-## Seguridad
-- Nunca publiques la clave `service_role`.
-- Los códigos iniciales son compartidos: entrégalos solo a personas autorizadas y cámbialos desde Administración.
-- `maintenance` queda excluido de la política de lectura de perfiles para otros usuarios y de la vista pública de rankings.
+## Importante
+- La migración está pensada para ejecutarse una sola vez sobre el esquema anterior de Portal Vanguardia. No es un SQL para un proyecto Supabase vacío.
+- No se ha ejecutado contra tu instancia real de Supabase, por lo que no puedo certificar el resultado remoto. Si SQL Editor muestra un error, no sigas con el despliegue: guarda el mensaje completo para corregirlo.
+- `config.js` conserva la URL y la clave publishable que proporcionaste. Nunca añadas una clave `service_role` a archivos del navegador.

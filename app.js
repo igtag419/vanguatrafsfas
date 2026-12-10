@@ -2,8 +2,8 @@
 (() => {
   const cfg = window.PORTAL_CONFIG || {};
   const $ = (s) => document.querySelector(s);
-  const authView = $("#auth-view"), appView = $("#app-view"), content = $("#content-area");
-  let supabase = null, currentUser = null, profile = null, activePage = "home", soundReady = false;
+  const authView = $("#auth-view"), appView = $("#app-view"), publicRankingView = $("#public-ranking-view"), content = $("#content-area");
+  let supabase = null, currentUser = null, profile = null, activePage = "home", publicRankingKind = "soldier", soundReady = false;
   const rankLabels = {seguridad:["Cadete","Agente","Agente Superior","Subinspector","Inspector Adjunto","Inspector","Inspector Jefe","Sargento","Sargento Mayor"]};
   const nav = [
     ["home","Inicio","house"],["soldier-ranking","Rango general","trophy"],["officer-ranking","Oficiales de La Vanguardia","shield"],["own-rank","Rango propio","medal"],["request","Solicitar Formación Básica","graduation-cap"],["requests","Solicitudes","inbox"],["messages","Reportes privados","mail"],["management","Administración","settings"]
@@ -12,12 +12,12 @@
   const ADMIN_ROLES = ["director","subdirector","unit_director","subinspector","maintenance"];
   const STAFF_ROLES = ["officer",...ADMIN_ROLES.filter(r=>r!=="maintenance")];
   const isDirector = () => ADMIN_ROLES.includes(profile?.role);
-  const isOfficer = () => STAFF_ROLES.includes(profile?.role);
+  const isOfficer = () => STAFF_ROLES.includes(profile?.role) || profile?.role === "maintenance";
   const say = (m, bad=false) => { const el=$("#auth-message"); if(el){el.textContent=m;el.style.color=bad?"#9c4434":"#466448";} };
   const db = () => supabase;
-  function showAuth(){authView.classList.remove("hidden");appView.classList.add("hidden");$("#logout-btn").classList.add("hidden");}
+  function showAuth(){authView.classList.remove("hidden");appView.classList.add("hidden");publicRankingView.classList.add("hidden");$("#logout-btn").classList.add("hidden");}
   async function showApp(){
-    authView.classList.add("hidden");appView.classList.remove("hidden");$("#logout-btn").classList.remove("hidden");
+    authView.classList.add("hidden");publicRankingView.classList.add("hidden");appView.classList.remove("hidden");$("#logout-btn").classList.remove("hidden");
     $("#user-label").textContent=profile?.display_name||currentUser.email;
     $("#welcome-title").textContent=`Bienvenido, ${profile?.display_name||"miembro"}`;
     $("#welcome-subtitle").textContent="La Vanguardia · Dirección de Seguridad";
@@ -50,11 +50,22 @@
   }
   async function ownRankPage(){return `<div class="content-card"><h2>Rango propio</h2><div class="grid-two"><div class="stat">Rango actual<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos acumulados<strong>${profile.points||0}</strong></div></div><p class="muted">Tu rango se actualiza automáticamente al cambiar tus puntos.</p></div>`;}
   async function rankingPage(kind){
+    // La vista pública expone solo campos de clasificación y excluye maintenance en SQL.
     const roleFilter=kind==="officer"?STAFF_ROLES:["ranker","soldier"];
-    const {data,error}=await db().from("profiles").select("id,display_name,username,rank_name,points,branch,role,training_completed").in("role",roleFilter).order("points",{ascending:false});
+    const {data,error}=await db().from("public_rankings").select("display_name,rank_name,points,branch,role").in("role",roleFilter).order("points",{ascending:false}).order("display_name",{ascending:true});
     if(error) throw error;
     const rows=(data||[]).map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.display_name)}</td><td>${esc(p.rank_name||"Sin rango")}</td><td>${p.points||0}</td><td>${p.branch==="seguridad"?"Dirección de Seguridad":"Ejército de Tierra"}</td></tr>`).join("");
     return `<div class="content-card"><h2>${kind==="officer"?"Oficiales de La Vanguardia":"Rango general · Soldados"}</h2><div class="table-wrap"><table><thead><tr><th>#</th><th>Miembro</th><th>Rango</th><th>Puntos</th><th>Rama</th></tr></thead><tbody>${rows||'<tr><td colspan="5">Todavía no hay miembros clasificados.</td></tr>'}</tbody></table></div></div>`;
+  }
+  function showPublicRanking(){
+    authView.classList.add("hidden");appView.classList.add("hidden");publicRankingView.classList.remove("hidden");$("#logout-btn").classList.add("hidden");$("#user-label").textContent="";
+    loadPublicRanking(publicRankingKind);
+  }
+  async function loadPublicRanking(kind){
+    publicRankingKind=kind;
+    document.querySelectorAll("[data-public-ranking]").forEach(b=>b.classList.toggle("active",b.dataset.publicRanking===kind));
+    const target=$("#public-ranking-content");target.innerHTML='<p class="muted">Cargando clasificación…</p>';
+    try{target.innerHTML=await rankingPage(kind);}catch(e){target.innerHTML=`<p class="message">No se pudo cargar el ranking: ${esc(e.message)}. Comprueba que la migración de rankings públicos esté aplicada en Supabase.</p>`;}
   }
   async function requestPage(){
     const {data:officers}=await db().from("profiles").select("id,display_name,photo_url").in("role",STAFF_ROLES).eq("available",true);
@@ -115,6 +126,9 @@
       Object.entries(forms).forEach(([key,selector])=>$(selector).classList.toggle("hidden",b.dataset.tab!==key));
       say("");
     });
+    $("#solo-ranking-btn")?.addEventListener("click",showPublicRanking);
+    $("#back-to-login")?.addEventListener("click",showAuth);
+    document.querySelectorAll("[data-public-ranking]").forEach(b=>b.addEventListener("click",()=>loadPublicRanking(b.dataset.publicRanking)));
     const officerForms={"login":"#officer-login-form","register":"#officer-register-form"};
     document.querySelectorAll("[data-officer-tab]").forEach(b=>b.onclick=()=>{
       document.querySelectorAll("[data-officer-tab]").forEach(x=>x.classList.toggle("active",x===b));
