@@ -46,7 +46,7 @@
   }
   async function homePage(){
     const {data:msgs}=await db().from("private_messages").select("id").eq("recipient_id",currentUser.id).eq("read_at",null);
-    const availability=isOfficer()?`<section class="availability-panel"><h3>Disponibilidad para solicitudes</h3><label class="availability-toggle"><input id="availability-switch" type="checkbox" ${profile.available?"checked":""}><span>Estoy disponible para recibir solicitudes</span></label><p id="availability-status" class="muted small">${profile.available?"Disponible mientras mantengas conexión.":"No disponible."}</p></section>`:"";
+    const availability=isOfficer()?`<section class="availability-panel"><h3>Disponibilidad para solicitudes</h3><p id="availability-status" class="muted small">Estado actual: <strong>${profile.available?"Disponible":"No disponible"}</strong></p><button id="availability-button" class="button ${profile.available?"danger":"primary"}" type="button">${profile.available?"Desactivar disponibilidad":"Activar disponibilidad"}</button><p class="muted small">Si activas esta opción, aparecerás como disponible para recibir solicitudes mientras mantengas la conexión. Si cierras el navegador, dejarás de aparecer como disponible al caducar la señal de conexión.</p></section>`:"";
     return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p>${availability}</div>`;
   }
   async function ownRankPage(){return `<div class="content-card"><h2>Rango propio</h2><div class="grid-two"><div class="stat">Rango actual<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos acumulados<strong>${profile.points||0}</strong></div></div><p class="muted">Tu rango se actualiza automáticamente al cambiar tus puntos.</p></div>`;}
@@ -97,8 +97,20 @@
   }
   async function wirePage(page){
     if(page==="home" && isOfficer()){
-      const sw=$("#availability-switch");
-      sw?.addEventListener("change",async()=>{const status=$("#availability-status");sw.disabled=true;const {error}=await db().rpc("set_my_availability",{p_available:sw.checked});sw.disabled=false;if(error){sw.checked=!sw.checked;status.textContent=error.message;return;}profile.available=sw.checked;status.textContent=sw.checked?"Disponible. Se renovará mientras sigas conectado.":"No disponible.";});
+      const button=$("#availability-button");
+      button?.addEventListener("click",async()=>{
+        const next=!profile.available;
+        const status=$("#availability-status");
+        button.disabled=true;
+        const {error}=await db().rpc("set_my_availability",{p_available:next});
+        button.disabled=false;
+        if(error){status.textContent="No se pudo cambiar la disponibilidad: "+error.message;return;}
+        profile.available=next;
+        status.innerHTML=`Estado actual: <strong>${next?"Disponible":"No disponible"}</strong>`;
+        button.textContent=next?"Desactivar disponibilidad":"Activar disponibilidad";
+        button.classList.toggle("danger",next);
+        button.classList.toggle("primary",!next);
+      });
     }
     if(page==="request") $("#training-form")?.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);const {error}=await db().from("training_requests").insert({recruit_id:currentUser.id,identity:f.get("identity"),roblox_username:f.get("roblox_username")});$("#request-result").textContent=error?error.message:"Solicitud enviada. Espere pacientemente por favor, los oficiales están siendo notificados.";if(!error)e.target.reset();});
     if(page==="requests"){
