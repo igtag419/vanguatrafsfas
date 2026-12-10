@@ -3,18 +3,16 @@
   const cfg = window.PORTAL_CONFIG || {};
   const $ = (s) => document.querySelector(s);
   const authView = $("#auth-view"), appView = $("#app-view"), publicRankingView = $("#public-ranking-view"), content = $("#content-area");
-  let supabase = null, currentUser = null, profile = null, activePage = "home", publicRankingKind = "soldier", soundReady = false;
+  let supabase = null, currentUser = null, profile = null, activePage = "home", publicRankingKind = "soldier", soundReady = false, presenceTimer=null, requestChannel=null;
   const rankLabels = {seguridad:["Cadete","Agente","Agente Superior","Subinspector","Inspector Adjunto","Inspector","Inspector Jefe","Sargento","Sargento Mayor"]};
   const nav = [
     ["home","Inicio","house"],["soldier-ranking","Rango general","trophy"],["officer-ranking","Oficiales de La Vanguardia","shield"],["own-rank","Rango propio","medal"],["request","Solicitar Formación Básica","graduation-cap"],["requests","Solicitudes","inbox"],["messages","Reportes privados","mail"],["management","Administración","settings"]
   ];
   const esc = (v="") => String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const ADMIN_ROLES = ["director","subdirector","unit_director","subinspector","maintenance"];
-  const STAFF_ROLES = ["officer",...ADMIN_ROLES.filter(r=>r!=="maintenance")];
+  const ADMIN_ROLES = ["director","subdirector","unit_director","maintenance"];
+  const STAFF_ROLES = ["officer","director","subdirector","unit_director"];
   const isDirector = () => ADMIN_ROLES.includes(profile?.role);
   const isOfficer = () => STAFF_ROLES.includes(profile?.role) || profile?.role === "maintenance";
-  // Todos los roles administrativos comparten exactamente los mismos permisos.
-  const isAdmin = () => ADMIN_ROLES.includes(profile?.role);
   const say = (m, bad=false) => { const el=$("#auth-message"); if(el){el.textContent=m;el.style.color=bad?"#9c4434":"#466448";} };
   const db = () => supabase;
   function showAuth(){authView.classList.remove("hidden");appView.classList.add("hidden");publicRankingView.classList.add("hidden");$("#logout-btn").classList.add("hidden");}
@@ -25,7 +23,7 @@
     $("#welcome-subtitle").textContent="La Vanguardia · Dirección de Seguridad";
     $("#rank-chip").textContent=profile?.role==="maintenance"?"Mantenimiento":(profile?.rank_name||"Rango pendiente");
     buildNav(); await renderPage(activePage);
-    if(isOfficer()) subscribeRequests();
+    if(isOfficer()){subscribeRequests();await startPresence();}
   }
   function allowedPages(){
     if(!profile) return [];
@@ -48,7 +46,8 @@
   }
   async function homePage(){
     const {data:msgs}=await db().from("private_messages").select("id").eq("recipient_id",currentUser.id).eq("read_at",null);
-    return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p></div>`;
+    const availability=isOfficer()?`<section class="availability-panel"><h3>Disponibilidad para solicitudes</h3><label class="availability-toggle"><input id="availability-switch" type="checkbox" ${profile.available?"checked":""}><span>Estoy disponible para recibir solicitudes</span></label><p id="availability-status" class="muted small">${profile.available?"Disponible mientras mantengas conexión.":"No disponible."}</p></section>`:"";
+    return `<div class="content-card"><p class="eyebrow">PORTAL VANGUARDIA</p><h2>Panel de miembro</h2><div class="grid-two"><div class="stat">Tu rango<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos<strong>${profile.points||0}</strong></div></div><p class="muted small">Tienes ${msgs?.length||0} reporte(s) privado(s) sin leer.</p>${availability}</div>`;
   }
   async function ownRankPage(){return `<div class="content-card"><h2>Rango propio</h2><div class="grid-two"><div class="stat">Rango actual<strong>${esc(profile.rank_name||"Pendiente")}</strong></div><div class="stat">Puntos acumulados<strong>${profile.points||0}</strong></div></div><p class="muted">Tu rango se actualiza automáticamente al cambiar tus puntos.</p></div>`;}
   async function rankingPage(kind){
@@ -70,7 +69,7 @@
     try{target.innerHTML=await rankingPage(kind);}catch(e){target.innerHTML=`<p class="message">No se pudo cargar el ranking: ${esc(e.message)}. Comprueba que la migración de rankings públicos esté aplicada en Supabase.</p>`;}
   }
   async function requestPage(){
-    const {data:officers}=await db().from("profiles").select("id,display_name,photo_url").in("role",STAFF_ROLES).eq("available",true);
+    const {data:officers}=await db().from("available_officers").select("id,display_name");
     return `<div class="content-card"><h2>Solicitar Formación Básica</h2><p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message"></p><h3>Oficiales disponibles</h3><div class="table-wrap"><table><thead><tr><th>Oficial</th><th>Estado</th></tr></thead><tbody>${(officers||[]).map(o=>`<tr><td>${esc(o.display_name)}</td><td><span class="pill">Disponible</span></td></tr>`).join("")||'<tr><td colspan="2">No hay oficiales disponibles en este momento.</td></tr>'}</tbody></table></div></div>`;
   }
   async function requestsPage(){
@@ -90,13 +89,17 @@
   async function managementPage(){
     if(!isOfficer()) return "";
     const {data:members}=await db().from("profiles").select("id,display_name,role,rank_name,points,training_completed,available,rank_frozen").neq("role","maintenance").order("display_name");
-    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${p.role==="ranker"||p.role==="soldier"?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Cambiar puntos</button>`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button><button class="button secondary" data-officerpoints="${p.id}" data-name="${esc(p.display_name)}">Puntos / anotación</button>`:""}</div></td></tr>`).join("");
+    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button><button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
     const codePanel=isDirector()?`<section class="content-card"><h2>Códigos de acceso</h2><p class="muted small">Cambia cada código por separado. El anterior deja de funcionar inmediatamente; las cuentas ya creadas conservan su rol.</p>
-      ${[["officer","Oficial normal"],["unit_director","Director de unidad"],["subinspector","Subinspector"],["maintenance","Mantenimiento"]].map(([role,label])=>`<form class="stack signup-code-form" data-code-role="${role}" style="margin:14px 0;padding:12px;border:1px solid #cdb991"><strong>${label}</strong><label>Nuevo código<input name="new_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><label>Repetir código<input name="confirm_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><button class="button primary" type="submit">Actualizar código</button><p class="message" aria-live="polite"></p></form>`).join("")}
+      ${[["officer","Oficial"],["unit_director","Director de unidad"],["subdirector","Subdirector"]].map(([role,label])=>`<form class="stack signup-code-form" data-code-role="${role}" style="margin:14px 0;padding:12px;border:1px solid #cdb991"><strong>${label}</strong><label>Nuevo código<input name="new_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><label>Repetir código<input name="confirm_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><button class="button primary" type="submit">Actualizar código</button><p class="message" aria-live="polite"></p></form>`).join("")}
       <p class="muted small">Los códigos se guardan como hashes en Supabase y no se muestran en pantalla.</p></section>`:"";
     return `${codePanel}<div class="content-card"><h2>Gestión de miembros</h2><p class="muted small">Las operaciones quedan registradas en el historial administrativo.</p><div class="table-wrap"><table><thead><tr><th>Miembro</th><th>Rol</th><th>Rango</th><th>Puntos</th><th>Formación</th><th>Acciones</th></tr></thead><tbody>${rows}</tbody></table></div><p class="muted small">La asignación de Director, Subdirector y Oficial se controla desde Supabase.</p></div>`;
   }
   async function wirePage(page){
+    if(page==="home" && isOfficer()){
+      const sw=$("#availability-switch");
+      sw?.addEventListener("change",async()=>{const status=$("#availability-status");sw.disabled=true;const {error}=await db().rpc("set_my_availability",{p_available:sw.checked});sw.disabled=false;if(error){sw.checked=!sw.checked;status.textContent=error.message;return;}profile.available=sw.checked;status.textContent=sw.checked?"Disponible. Se renovará mientras sigas conectado.":"No disponible.";});
+    }
     if(page==="request") $("#training-form")?.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);const {error}=await db().from("training_requests").insert({recruit_id:currentUser.id,identity:f.get("identity"),roblox_username:f.get("roblox_username")});$("#request-result").textContent=error?error.message:"Solicitud enviada. Espere pacientemente por favor, los oficiales están siendo notificados.";if(!error)e.target.reset();});
     if(page==="requests"){
       content.querySelectorAll("[data-accept]").forEach(b=>b.onclick=async()=>{const {data,error}=await db().rpc("accept_training_request",{p_request_id:b.dataset.accept});if(error)alert(error.message);else alert("Solicitud asignada.");renderPage(page)});
@@ -107,20 +110,29 @@
       content.querySelectorAll("[data-read]").forEach(b=>b.onclick=async()=>{await db().from("private_messages").update({read_at:new Date().toISOString()}).eq("id",b.dataset.read);renderPage(page)});
     }
     if(page==="management"){
-      content.querySelectorAll("[data-points]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Variación de puntos para ${b.dataset.name} (ej. 5 o -2):`));if(!Number.isFinite(amount)||amount===0)return;const reason=prompt("Motivo de la modificación:");if(!reason)return;const {error}=await db().rpc("adjust_member_points",{p_member_id:b.dataset.points,p_delta:amount,p_reason:reason});if(error)alert(error.message);else renderPage(page)});
+      content.querySelectorAll("[data-points]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Nuevo total de puntos para ${b.dataset.name}:`));if(!Number.isInteger(amount)||amount<0)return alert("Introduce un total entero no negativo.");const reason=prompt("Motivo del cambio:");if(!reason)return;const {error}=await db().rpc("admin_set_member_points",{p_member_id:b.dataset.points,p_new_points:amount,p_reason:reason});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll("[data-officerpoints]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Variación de puntos para ${b.dataset.name}:`));if(!Number.isFinite(amount)||amount===0)return;const reason=prompt("Motivo de la modificación:");if(!reason)return;const note=prompt("Anotación privada para oficiales (opcional):")||null;const {error}=await db().rpc("adjust_officer_points",{p_member_id:b.dataset.officerpoints,p_delta:amount,p_reason:reason,p_note:note});if(error)alert(error.message);else renderPage(page)});
+      content.querySelectorAll("[data-rank]").forEach(b=>b.onclick=async()=>{const rank=prompt(`Nuevo rango para ${b.dataset.name}:`);if(!rank||!rank.trim())return;const {error}=await db().rpc("admin_set_member_rank",{p_member_id:b.dataset.rank,p_rank_name:rank.trim()});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll("[data-freeze]").forEach(b=>b.onclick=async()=>{const {error}=await db().rpc("set_officer_rank_frozen",{p_member_id:b.dataset.freeze,p_frozen:b.dataset.state!=="true"});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll(".signup-code-form").forEach(form=>form.addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(form),a=String(f.get("new_code")||""),b=String(f.get("confirm_code")||""),result=form.querySelector(".message");if(a.length<4){result.textContent="El código debe tener al menos 4 caracteres.";return;}if(a!==b){result.textContent="Los códigos no coinciden.";return;}const {error}=await db().rpc("set_signup_code",{p_role:form.dataset.codeRole,p_new_code:a});result.textContent=error?error.message:"Código actualizado correctamente.";if(!error)form.reset();}));
     }
   }
   async function loadProfile(){const {data,error}=await db().from("profiles").select("*").eq("id",currentUser.id).single();if(error)throw error;profile=data;}
-  let requestChannel=null;
   function subscribeRequests(){
     if(requestChannel)return;
-    requestChannel=db().channel("officer-training-alerts").on("postgres_changes",{event:"INSERT",schema:"public",table:"training_requests"},payload=>{
-      if(profile?.available){$("#alarm-audio").play().catch(()=>{});alert("¡Nueva solicitud de Formación Básica!");renderPage("requests");}
+    requestChannel=db().channel("officer-training-alerts").on("postgres_changes",{event:"INSERT",schema:"public",table:"training_requests"},()=>{
+      if(profile?.available){const audio=$("#alarm-audio");if(audio){audio.currentTime=0;audio.play().catch(()=>{});}if("Notification" in window&&Notification.permission==="granted")new Notification("Portal Vanguardia",{body:"Nueva solicitud de Formación Básica."});alert("¡Nueva solicitud de Formación Básica!");if(activePage==="requests")renderPage("requests");}
     }).subscribe();
   }
+  async function startPresence(){
+    if(!isOfficer())return;
+    await db().rpc("heartbeat_presence");
+    if(presenceTimer)clearInterval(presenceTimer);
+    presenceTimer=setInterval(async()=>{if(!currentUser||!profile?.available)return;const {error}=await db().rpc("heartbeat_presence");if(error){profile.available=false;const sw=$("#availability-switch");if(sw)sw.checked=false;}},20000);
+    const leave=()=>{try{const token=localStorage.getItem("sb-"+new URL(cfg.SUPABASE_URL).hostname.split(".")[0]+"-auth-token");let access=null;try{access=JSON.parse(token||"{}").access_token}catch(_){};if(access)fetch(cfg.SUPABASE_URL+"/rest/v1/rpc/set_my_availability",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","apikey":cfg.SUPABASE_ANON_KEY,"Authorization":"Bearer "+access},body:JSON.stringify({p_available:false})});}catch(_){}};
+    window.addEventListener("pagehide",leave,{once:true});
+  }
+  async function stopPresence(){if(presenceTimer){clearInterval(presenceTimer);presenceTimer=null;}if(currentUser&&isOfficer())await db().rpc("set_my_availability",{p_available:false});if(profile)profile.available=false;}
   function setupTabs(){
     const forms={"login":"#login-form","register":"#register-form","officers":"#officers-access"};
     document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{
@@ -146,7 +158,7 @@
     // Se genera uno sintético y determinista a partir del nombre de usuario;
     // nunca se pide ni se almacena el correo personal del miembro.
     const authEmailForUsername = (value) => {
-      const username=String(value||"").normalize("NFKC").trim().toLowerCase();
+      const username=String(value||"").trim().toLowerCase();
       if(!/^[a-z0-9._-]{3,30}$/.test(username)) throw new Error("El nombre de usuario debe tener entre 3 y 30 caracteres y solo puede contener letras sin tilde, números, punto, guion o guion bajo.");
       return `${username}@usuarios.portal-vanguardia.invalid`;
     };
@@ -163,23 +175,21 @@
       e.preventDefault();const f=new FormData(e.target);let signupToken=null,email;
       try{email=authEmailForUsername(f.get("username"));}catch(err){return say(err.message,true);}
       if(requestedRole==="officer"){
-        const accessCode=String(f.get("officer_code")||"").trim();
-        if(!accessCode)return say("Introduce el código de acceso.",true);
-        const {data:token,error:tokenError}=await db().rpc("create_signup_token",{p_code:accessCode});
+        const {data:token,error:tokenError}=await db().rpc("create_signup_token",{p_code:String(f.get("officer_code")||"")});
         if(tokenError||!token)return say(tokenError?.message||"Código de acceso incorrecto.",true);
         signupToken=token;
       }
-      const metadata={display_name:f.get("display_name"),username:String(f.get("username")).normalize("NFKC").trim().toLowerCase()};
+      const metadata={display_name:f.get("display_name"),username:String(f.get("username")).trim().toLowerCase()};
       if(signupToken)metadata.officer_signup_token=signupToken;
       const {data,error}=await db().auth.signUp({email,password:f.get("password"),options:{data:metadata}});
       if(error)return say(error.message,true);
-      if(!data.session){return say("Supabase creó la cuenta pero no abrió sesión. Desactiva Confirm email en Authentication → Sign In / Providers → Email y vuelve a registrarte si la cuenta no aparece en Authentication → Users.",true);}
+      if(!data.session){return say("La cuenta se creó, pero Supabase no ha iniciado sesión. Comprueba que has desactivado la confirmación de correo en Authentication → Sign In / Providers → Email.",true);}
       say("Cuenta creada correctamente. Ya puedes acceder al portal.");
       currentUser=data.user;await enter();e.target.reset();
     };
     $("#register-form").onsubmit=e=>registerAccount(e,"ranker");
     $("#officer-register-form").onsubmit=e=>registerAccount(e,"officer");
-    $("#logout-btn").onclick=async()=>{await db().auth.signOut();currentUser=null;profile=null;showAuth()};
+    $("#logout-btn").onclick=async()=>{await stopPresence();await db().auth.signOut();currentUser=null;profile=null;showAuth()};
     db().auth.onAuthStateChange(async(_event,session)=>{if(session&&!currentUser){currentUser=session.user;enter().catch(e=>say(e.message,true));}else if(!session){currentUser=null;profile=null;showAuth();}});
     const {data}=await db().auth.getSession();if(data.session){currentUser=data.session.user;await enter();}else showAuth();
   }

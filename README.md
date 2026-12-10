@@ -44,12 +44,13 @@ Las cuentas creadas anteriormente con correos reales no se convierten automátic
 Nunca pongas la clave `service_role` en `config.js`. La configuración incluida conserva la URL y la clave pública de Supabase.
 
 
-## Instalación corregida (versión unificada)
+## Instalación limpia nueva (versión con presencia)
+1. Este paquete incluye `Portal_Vanguardia_INSTALACION_TOTAL_DESDE_CERO.sql` fuera del ZIP.
+2. El SQL elimina las cuentas de `auth.users` y las tablas conocidas del portal. Úsalo solo en un proyecto Supabase dedicado exclusivamente a Portal Vanguardia.
+3. Ejecuta el SQL completo una sola vez.
+4. En Authentication > Sign In / Providers > Email, desactiva Confirm email.
+5. Mantén `config.js` con tu URL y clave publishable/anon; nunca pongas service_role en el navegador.
+6. Sube el contenido del ZIP a tu hosting.
 
-1. Ejecuta únicamente `supabase-migration-unica.sql` en Supabase SQL Editor. Este archivo consolida el esquema y las migraciones anteriores; no borra cuentas ni datos existentes.
-2. En Supabase Authentication desactiva **Confirm email** (Sign In / Providers / Email), porque el acceso usa nombre de usuario y contraseña con un identificador sintético interno.
-3. Publica `index.html`, `app.js`, `styles.css`, `config.js` y la carpeta `assets`. Conserva tu `config.js` actual.
-4. Los cuatro códigos iniciales son: `42093026` (Oficial), `420930267` (Director de unidad), `42880281` (Subinspector) y `penefresa` (Mantenimiento). Se introducen en el registro de personal; la base de datos asigna el rol.
-5. Mantenimiento tiene permisos administrativos, pero no aparece en rankings, listas de personal ni destinatarios.
-
-**Importante:** no ejecutes además las migraciones SQL antiguas del ZIP. La comprobación realizada aquí cubre sintaxis JavaScript y estructura ZIP; no equivale a una prueba real contra tu instancia Supabase.
+Roles: Director, Subdirector, Director de unidad y Mantenimiento son administrativos. Subinspector es un rango de soldado. El código de Mantenimiento no se puede ver ni cambiar desde la web.
+Disponibilidad: heartbeat cada 20 segundos; la vista disponible caduca a los 65 segundos sin señal. `pagehide` intenta marcar offline inmediatamente, pero la caducidad del servidor es el respaldo fiable.
