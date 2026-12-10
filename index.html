@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#21170f">
+  <title>Portal Vanguardia</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <div class="paper-grain"></div>
+  <header class="topbar">
+    <div class="brand-mark">V</div>
+    <div><div class="brand-title">PORTAL VANGUARDIA</div><div class="brand-subtitle">Sistema institucional de La Vanguardia</div></div>
+    <div class="top-actions"><span id="user-label"></span><button id="logout-btn" class="button secondary hidden">Cerrar sesión</button></div>
+  </header>
+
+  <main class="shell">
+    <section id="setup-warning" class="notice hidden"></section>
+    <section id="auth-view" class="auth-layout">
+      <div class="intro-panel">
+        <p class="eyebrow">PLATAFORMA INSTITUCIONAL</p>
+        <h1>Disciplina.<br>Servicio.<br>Vanguardia.</h1>
+        <p>Accede a tu clasificación, consulta tu trayectoria y mantente en contacto con los oficiales.</p>
+      </div>
+      <div class="panel auth-panel">
+        <div class="tabs"><button class="tab active" data-tab="login">Iniciar sesión</button><button class="tab" data-tab="register">Crear cuenta</button></div>
+        <form id="login-form" class="stack">
+          <label>Correo electrónico<input name="email" type="email" required autocomplete="username"></label>
+          <label>Contraseña<input name="password" type="password" required autocomplete="current-password"></label>
+          <button class="button primary" type="submit">Entrar al portal</button>
+        </form>
+        <form id="register-form" class="stack hidden">
+          <label>Nombre visible<input name="display_name" maxlength="60" required></label>
+          <label>Nombre de usuario<input name="username" maxlength="30" required></label>
+          <label>Correo electrónico<input name="email" type="email" required autocomplete="email"></label>
+          <label>Contraseña<input name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+          <label>Rama<select name="branch" required><option value="seguridad">Dirección de Seguridad</option><option value="ejercito">Ejército de Tierra</option></select></label>
+          <button class="button primary" type="submit">Crear cuenta</button>
+          <p class="muted small">Las cuentas nuevas comienzan como rankers sin formación completada.</p>
+        </form>
+        <p id="auth-message" class="message" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section id="app-view" class="hidden">
+      <div class="welcome-row"><div><p class="eyebrow">CENTRO DE PERSONAL</p><h1 id="welcome-title">Bienvenido</h1><p id="welcome-subtitle" class="muted"></p></div><div id="rank-chip" class="rank-chip">Sin rango</div></div>
+      <nav id="main-nav" class="nav-grid"></nav>
+      <div id="content-area" class="content-area"></div>
+    </section>
+  </main>
+  <footer>PORTAL VANGUARDIA <span>·</span> Acceso institucional</footer>
+  <audio id="alarm-audio" preload="auto">
+    <source src="assets/alarm.wav" type="audio/wav">
+  </audio>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
