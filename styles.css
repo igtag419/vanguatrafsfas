@@ -272,3 +272,19 @@ footer{color:#c6ae88;letter-spacing:1.5px;font-size:10px;padding:26px 12px 34px}
 /* Selector de archivos para avatares alojados en Supabase Storage */
 .avatar-fields input[type="file"]{display:block;width:100%;padding:10px;background:#fffaf0;border:1px dashed #bda77c;border-radius:10px;cursor:pointer}
 .avatar-fields input[type="file"]::file-selector-button{margin-right:12px;padding:9px 13px;border:0;border-radius:8px;background:#e6d4ad;color:#49351e;font-weight:700;cursor:pointer}
+
+
+/* Aviso destacado de admisión de Formación Básica */
+.pv-acceptance-backdrop{position:fixed;inset:0;z-index:10000;display:none;align-items:center;justify-content:center;padding:22px;background:rgba(17,11,7,.82);backdrop-filter:blur(5px)}
+.pv-acceptance-backdrop.visible{display:flex;animation:pv-fade-in .2s ease-out}
+.pv-acceptance-card{position:relative;width:min(680px,96vw);padding:clamp(28px,5vw,54px);text-align:center;color:#342315;background:linear-gradient(145deg,#fff5dc,#e8d2a6);border:3px solid #bd9148;border-radius:16px;box-shadow:0 24px 90px rgba(0,0,0,.55),inset 0 0 35px rgba(255,255,255,.55)}
+.pv-acceptance-close{position:absolute;top:10px;right:14px;width:40px;height:40px;border:0;border-radius:50%;background:#503722;color:#fff0d0;font-size:28px;line-height:1;cursor:pointer}
+.pv-acceptance-eyebrow{margin:0 0 10px;color:#87612d;font-size:12px;font-weight:800;letter-spacing:3px}
+.pv-acceptance-card h2{margin:0 0 24px;font:700 clamp(25px,5vw,39px)/1.2 Cinzel,serif;color:#432c18}
+.pv-acceptance-officer{display:flex;align-items:center;justify-content:center;gap:16px;margin:0 auto 26px;text-align:left}
+.pv-acceptance-officer>div{display:grid;gap:5px}.pv-acceptance-officer span:not(.officer-avatar):not(.avatar-fallback){font-size:12px;color:#806747}.pv-acceptance-officer strong{font:700 clamp(17px,3vw,23px) Cinzel,serif;color:#3b281a}
+.officer-avatar.pv-acceptance-avatar{width:82px;height:82px;min-width:82px;font-size:23px;border-width:3px}
+.pv-acceptance-message{margin:0;padding:22px 20px;border:2px solid #b78a43;border-radius:10px;background:#fff9e9;color:#422b16;font-size:clamp(18px,3.3vw,27px);font-weight:800;line-height:1.45;text-transform:none;box-shadow:0 5px 16px rgba(73,49,31,.12)}
+.pv-acceptance-foot{margin:18px 0 0;color:#786044;font-size:12px}
+@keyframes pv-fade-in{from{opacity:0}to{opacity:1}}
+@media(max-width:520px){.pv-acceptance-card{padding:42px 18px 25px}.pv-acceptance-officer{gap:11px}.officer-avatar.pv-acceptance-avatar{width:68px;height:68px;min-width:68px}}

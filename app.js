@@ -11,6 +11,8 @@
   const ADMIN_ROLES = ["director","subdirector","unit_director","maintenance"];
   const STAFF_ROLES = ["officer","director","subdirector","unit_director"];
   const isDirector = () => ADMIN_ROLES.includes(profile?.role);
+  // Director de unidad (incluye el rol legado "director"), Subdirector y Mantenimiento.
+  const canDeleteProfiles = () => ["unit_director","director","subdirector","maintenance"].includes(profile?.role);
   const isOfficer = () => STAFF_ROLES.includes(profile?.role);
   const isStaff = () => isOfficer() || profile?.role === "maintenance";
   const say = (m, bad=false) => { const el=$("#auth-message"); if(el){el.textContent=m;el.style.color=bad?"#9c4434":"#466448";} };
@@ -25,7 +27,7 @@
     buildNav(); await renderPage(activePage);
     subscribeProfileChanges();
     if(isOfficer()){subscribeRequests();await startPresence();}
-    else{subscribeRecruitAcceptance();}
+    else{subscribeRecruitAcceptance();await showLatestRecruitAcceptance();}
   }
   function allowedPages(){
     if(!profile) return [];
@@ -99,13 +101,7 @@
   }
   async function requestPage(){
     const officers=await getAvailableOfficers();
-    // La solicitud aceptada queda guardada en training_requests; así el aviso
-    // sigue visible aunque el recluta cierre sesión y vuelva más tarde.
-    const {data:myRequests,error}=await db().from("training_requests").select("id,status,created_at").eq("recruit_id",currentUser.id).order("created_at",{ascending:false}).limit(1);
-    if(error) throw error;
-    const accepted=(myRequests||[]).find(r=>r.status==="accepted");
-    const acceptanceNotice=accepted?`<section class="availability-panel" role="status" aria-live="polite"><h3>¡Solicitud aceptada!</h3><p><strong>Diríjase al canal de voz de enlistamiento en el discord de la vanguardia.</strong></p></section>`:"";
-    return `<div class="content-card"><h2>Solicitar Formación Básica</h2>${acceptanceNotice}<p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message" aria-live="polite"></p><h3>Oficiales disponibles</h3><div id="available-officers-list">${availableOfficerCards(officers)}</div><p class="muted small">La lista se actualiza automáticamente.</p></div>`;
+    return `<div class="content-card"><h2>Solicitar Formación Básica</h2><p>Envía una solicitud. Los oficiales disponibles serán notificados.</p><form id="training-form" class="stack"><label>Nombre o identificación<input name="identity" required maxlength="80"></label><label>Usuario de Roblox<input name="roblox_username" required maxlength="60"></label><button class="button primary">Enviar solicitud</button></form><p id="request-result" class="message" aria-live="polite"></p><h3>Oficiales disponibles</h3><div id="available-officers-list">${availableOfficerCards(officers)}</div><p class="muted small">La lista se actualiza automáticamente.</p></div>`;
   }
   async function refreshAvailableOfficers(){
     const target=$("#available-officers-list");
@@ -136,8 +132,8 @@
   }
   async function managementPage(){
     if(!isStaff()) return "";
-    const {data:members}=await db().from("profiles").select("id,display_name,role,rank_name,points,training_completed,available,rank_frozen").neq("role","maintenance").order("display_name");
-    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${STAFF_ROLES.includes(p.role)?(p.rank_frozen?'<span class="pill">Congelado</span>':'<span class="pill">Automático</span>'):'—'}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button>${!STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}</div></td></tr>`).join("");
+    const {data:members}=await db().from("profiles").select("id,username,display_name,role,rank_name,points,training_completed,available,rank_frozen").neq("role","maintenance").order("display_name");
+    const rows=(members||[]).map(p=>`<tr><td>${esc(p.display_name)}</td><td>${esc(p.role)}</td><td>${esc(p.rank_name||"—")}</td><td>${p.points||0}</td><td>${STAFF_ROLES.includes(p.role)?(p.rank_frozen?'<span class="pill">Congelado</span>':'<span class="pill">Automático</span>'):'—'}</td><td>${p.training_completed?"Formado":"Pendiente"}</td><td><div class="row-actions">${isDirector()&&p.id!==currentUser.id?`<button class="button secondary" data-points="${p.id}" data-name="${esc(p.display_name)}">Modificar puntos</button>${!STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-rank="${p.id}" data-name="${esc(p.display_name)}">Modificar rango</button>`:""}`:""}${isDirector()&&STAFF_ROLES.includes(p.role)?`<button class="button secondary" data-freeze="${p.id}" data-state="${p.rank_frozen}">${p.rank_frozen?"Descongelar":"Congelar rango"}</button>`:""}${canDeleteProfiles()&&p.id!==currentUser.id&&String(p.username||"").toLowerCase()!=="elpana46_t"?`<button class="button danger" data-delete-profile="${p.id}" data-name="${esc(p.display_name)}">Eliminar perfil</button>`:""}</div></td></tr>`).join("");
     const codePanel=isDirector()?`<section class="content-card"><h2>Códigos de acceso</h2><p class="muted small">Cambia cada código por separado. El anterior deja de funcionar inmediatamente; las cuentas ya creadas conservan su rol.</p>
       ${[["officer","Oficial"],["unit_director","Director de unidad"],["subdirector","Subdirector"]].map(([role,label])=>`<form class="stack signup-code-form" data-code-role="${role}" style="margin:14px 0;padding:12px;border:1px solid #cdb991"><strong>${label}</strong><label>Nuevo código<input name="new_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><label>Repetir código<input name="confirm_code" type="password" minlength="4" maxlength="128" required autocomplete="new-password"></label><button class="button primary" type="submit">Actualizar código</button><p class="message" aria-live="polite"></p></form>`).join("")}
       <p class="muted small">Los códigos se guardan como hashes en Supabase y no se muestran en pantalla.</p></section>`:"";
@@ -230,6 +226,15 @@
       content.querySelectorAll("[data-read]").forEach(b=>b.onclick=async()=>{await db().from("private_messages").update({read_at:new Date().toISOString()}).eq("id",b.dataset.read);renderPage(page)});
     }
     if(page==="management"){
+      content.querySelectorAll("[data-delete-profile]").forEach(b=>b.onclick=async()=>{
+        const name=b.dataset.name||"este miembro";
+        if(!confirm(`Vas a eliminar la cuenta y el perfil de ${name}. Sus registros históricos se guardarán en el archivo administrativo. Esta acción no se puede deshacer desde el portal. ¿Continuar?`))return;
+        b.disabled=true;b.textContent="Eliminando…";
+        const {data,error}=await db().functions.invoke("delete-profile",{body:{targetUserId:b.dataset.deleteProfile}});
+        if(error||data?.error){alert(error?.message||data?.error||"No se pudo eliminar el perfil.");b.disabled=false;b.textContent="Eliminar perfil";return;}
+        alert(`El perfil de ${data?.data?.display_name||name} se ha eliminado. El historial se ha archivado.`);
+        await renderPage("management");
+      });
       content.querySelectorAll("[data-points]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Nuevo total de puntos para ${b.dataset.name}:`));if(!Number.isInteger(amount)||amount<0)return alert("Introduce un total entero no negativo.");const reason=prompt("Motivo del cambio:");if(!reason)return;const {error}=await db().rpc("admin_set_member_points",{p_member_id:b.dataset.points,p_new_points:amount,p_reason:reason});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll("[data-officerpoints]").forEach(b=>b.onclick=async()=>{const amount=Number(prompt(`Variación de puntos para ${b.dataset.name}:`));if(!Number.isFinite(amount)||amount===0)return;const reason=prompt("Motivo de la modificación:");if(!reason)return;const note=prompt("Anotación privada para oficiales (opcional):")||null;const {error}=await db().rpc("adjust_officer_points",{p_member_id:b.dataset.officerpoints,p_delta:amount,p_reason:reason,p_note:note});if(error)alert(error.message);else renderPage(page)});
       content.querySelectorAll("[data-rank]").forEach(b=>b.onclick=async()=>{const rank=prompt(`Nuevo rango para ${b.dataset.name}:`);if(!rank||!rank.trim())return;const {error}=await db().rpc("admin_set_member_rank",{p_member_id:b.dataset.rank,p_rank_name:rank.trim()});if(error)alert(error.message);else renderPage(page)});
@@ -267,16 +272,39 @@
       if(activePage==="requests")renderPage("requests");
     }).subscribe();
   }
+  async function showAcceptanceNotice(requestId){
+    if(!requestId||!currentUser||isOfficer())return;
+    const {data,error}=await db().rpc("get_my_training_acceptance",{p_request_id:requestId});
+    if(error){console.error("No se pudo cargar el detalle de la admisión:",error.message);return;}
+    const details=Array.isArray(data)?data[0]:data;
+    if(!details)return;
+    const officerName=details.officer_name||"Oficial de La Vanguardia";
+    const officerPhoto=details.officer_photo_url||null;
+    const message="diríjase al canal de voz de enlistamiento en el discord de la vanguardia";
+    let overlay=document.getElementById("pv-acceptance-overlay");
+    if(!overlay){
+      overlay=document.createElement("div");overlay.id="pv-acceptance-overlay";overlay.className="pv-acceptance-backdrop";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.setAttribute("aria-labelledby","pv-acceptance-title");
+      document.body.appendChild(overlay);
+    }
+    overlay.innerHTML=`<section class="pv-acceptance-card"><button type="button" class="pv-acceptance-close" aria-label="Cerrar aviso">×</button><p class="pv-acceptance-eyebrow">FORMACIÓN BÁSICA</p><h2 id="pv-acceptance-title">¡HAS SIDO ADMITIDO!</h2><div class="pv-acceptance-officer">${avatarMarkup(officerPhoto,officerName,"pv-acceptance-avatar")}<div><span>Te ha admitido</span><strong>${esc(officerName)}</strong></div></div><p class="pv-acceptance-message">${esc(message)}</p><p class="pv-acceptance-foot">Lee las instrucciones y acude al canal indicado.</p></section>`;
+    overlay.classList.add("visible");
+    overlay.querySelector(".pv-acceptance-close")?.addEventListener("click",()=>overlay.classList.remove("visible"));
+    if("Notification" in window&&Notification.permission==="granted"){
+      try{new Notification("¡Has sido admitido en Formación Básica!",{body:`${officerName}: ${message}`,tag:"training-accepted-"+requestId});}catch(_){}
+    }
+  }
+  async function showLatestRecruitAcceptance(){
+    if(!currentUser||isOfficer()||profile?.training_completed)return;
+    const {data,error}=await db().from("training_requests").select("id,accepted_at,assigned_officer_id").eq("recruit_id",currentUser.id).not("accepted_at","is",null).not("assigned_officer_id","is",null).order("accepted_at",{ascending:false}).limit(1);
+    if(error){console.warn("No se pudo comprobar una admisión anterior:",error.message);return;}
+    if(data?.[0])await showAcceptanceNotice(data[0].id);
+  }
   function subscribeRecruitAcceptance(){
     if(!currentUser||isOfficer()||window.__pvRecruitAcceptanceChannel)return;
     window.__pvRecruitAcceptanceChannel=db().channel("recruit-acceptance-"+currentUser.id)
       .on("postgres_changes",{event:"UPDATE",schema:"public",table:"training_requests",filter:"recruit_id=eq."+currentUser.id},async(payload)=>{
         if(payload.new?.status!=="accepted"||payload.old?.status==="accepted")return;
-        const message="Diríjase al canal de voz de enlistamiento en el discord de la vanguardia.";
-        if("Notification" in window&&Notification.permission==="granted"){
-          try{new Notification("Portal Vanguardia",{body:message,tag:"training-accepted-"+payload.new.id});}catch(_){}
-        }
-        alert("¡Tu solicitud ha sido aceptada!\n\n"+message);
+        await showAcceptanceNotice(payload.new.id);
         if(activePage==="request")await renderPage("request");
       }).subscribe();
   }

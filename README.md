@@ -116,3 +116,28 @@ El proyecto incluye un único SQL: `sql/Portal_Vanguardia_INSTALACION_UNICA_COMP
 **ATENCIÓN: es una reinstalación destructiva de Portal Vanguardia.** Elimina los perfiles, datos y cuentas Auth vinculadas a filas de `public.profiles` de este portal. No elimina cuentas Auth ajenas sin perfil en el portal. Haz una copia de seguridad antes. No ejecutes SQL antiguos adicionales.
 
 Los rangos de oficiales se recalculan por trigger al insertar perfiles o cambiar puntos/rol/congelación. Al descongelar, el rango se ajusta a los puntos actuales. Rankers y soldados conservan su tabla y progresión independientes.
+
+### Aviso visual de admisión en tiempo real
+- Al aceptar un recluta, la suscripción Realtime de su propia cuenta muestra un aviso superpuesto destacado sin recargar la página. Incluye el nombre y el avatar del oficial asignado, además del texto de enlistamiento solicitado.
+- El aviso se recupera al volver a iniciar sesión si la aceptación ocurrió mientras el recluta estaba desconectado.
+- Antes de desplegar esta versión, ejecutar una sola vez `sql/MIGRACION_AVISO_ADMISION_REALTIME.sql` en el SQL Editor de Supabase. La migración crea una función RPC que sólo permite al recluta consultar el nombre y avatar del oficial de su propia solicitud aceptada; también configura como público el bucket de avatares, ya que el portal muestra esas imágenes mediante URL pública.
+- La sintaxis de `app.js` y la integridad del ZIP se han comprobado localmente. El funcionamiento de Realtime, la ejecución SQL y la carga real de imágenes deben confirmarse en el proyecto Supabase/Vercel.
+
+## Eliminación de perfiles autorizada
+
+Esta función permite eliminar una cuenta y su perfil desde **Gestión de miembros** únicamente a:
+- Director de unidad (`unit_director`; el valor antiguo `director` se trata como alias del mismo cargo).
+- Subdirector (`subdirector`).
+- Mantenimiento (`maintenance`).
+
+Oficiales, soldados y reclutas no reciben el botón ni autorización del servidor. No se permite eliminar la propia cuenta ni `ElPana46_T` (cuenta protegida expresamente). La función de servidor vuelve a comprobar los permisos; ocultar el botón no es la única protección.
+
+### Instalación
+1. Ejecuta una sola vez `sql/MIGRACION_ELIMINACION_PERFILES_AUTORIZADA.sql` en Supabase → SQL Editor. Crea un archivo histórico privado y prepara las referencias históricas para que el borrado no falle por claves foráneas.
+2. En Supabase → Edge Functions, crea una función llamada `delete-profile` y publica el contenido de `supabase/functions/delete-profile/index.ts`. La función utiliza `SUPABASE_URL`, `SUPABASE_ANON_KEY` y `SUPABASE_SERVICE_ROLE_KEY` como secretos del entorno de Supabase. **Nunca copies la clave service_role a `config.js`, al navegador ni a Vercel como variable pública.**
+3. Publica el proyecto web actualizado en GitHub/Vercel. Conserva tu `config.js` actual y la carpeta `assets`; el cambio de interfaz está en `app.js`.
+4. Prueba primero con una cuenta de prueba que no sea `ElPana46_T`. Comprueba que el usuario desaparece de Authentication y que queda un registro en `profile_deletion_archive`.
+
+Antes de borrar un perfil, el servidor guarda una copia JSON de su perfil y de sus solicitudes, puntos, notas, mensajes y auditoría relacionados. Después elimina la cuenta de Auth; los registros dependientes que usan borrado en cascada pueden desaparecer de sus tablas originales, pero quedan conservados en el archivo histórico privado. Los registros de auditoría que apuntaban al usuario quedan desvinculados para no bloquear el borrado.
+
+**Importante:** el segundo perfil que mencionaste no se ha añadido todavía a la lista de protección porque aún no tenemos su nombre de usuario. Si también debe quedar protegido, añádelo a la comprobación de `delete_profile_with_archive` antes de desplegar.
